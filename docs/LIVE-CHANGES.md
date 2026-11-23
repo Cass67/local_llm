@@ -13,7 +13,7 @@ before -> after as that change's gain. The figures do not chain into one number.
 cluster `0663b08f`, port 8088, ctx 65536, 4x RX 7900 XT, Dell T7910 (2x E5-2699 v4, 1 TB RAM). DS4
 (`maya-dsv41-q4xl-huihui`, the usual default) and Hy4 (`maya-hy4-flash-q4km`) are configured but stopped.
 
-**GLM-5.3 args:** `--glm-pack /mnt/models/maya-glm53/Maya-XS/pack --expert-cache auto --prefill auto --kv-streaming off`;
+**GLM-5.3 args:** `--glm-pack /mnt/models/maya-glm53/Maya-XS/pack --expert-cache auto --prefill 4096 --kv-streaming off`;
 env `MAYA_GLM_RESERVE_MB=512`, `MAYA_GLM_RAM_HEADROOM_GB=16`, `MAYA_GLM_PREFILL_SUB=1024`, `MAYA_GLM_PREFILL_MB=4096`,
 `MAYA_GLM_SPLIT_CARDS=19.89:800,19.89:800,19.89:800,19.89:800` (real bandwidth for the split search; HIP reads 100 GB/s),
 `MAYA_GLM_SPLIT_LOG=1`, `MAYA_GLM_SAME_ANSWERS=0` (v1.1.75's fixed draft length / no lane re-plan off); temp 1.0 / top_p 0.95, effort high. Split auto -> 22/16/20/20.
@@ -51,16 +51,37 @@ rest on the CPU lane), sampling temp 0.9 / top_p 1.0, effort high. No `HY4_*` en
 04/a3 253 W, 09/a6 238 W (BIOS floors); `amdgpu-powercap.service` (raise to 333 W) disabled.
 GPU 04:00.0 sits in Slot1 (root port 00:01.1, capped x4 Gen3); Slot2 (05:00.0, x16) is empty since the 11-10 rack move.
 
-**Speed now:** GLM-5.3 Maya-XS at 18.9K: prefill 292 tok/s, decode 11.3 cold / 12.7 cached (CPU-lane bound, 75% VRAM
-hit). DS4 (stopped) prefill ~375 tok/s at 40K warm, ~525 -> ~440 tok/s per chunk across a 456K read (x4 CUDA0 link,
+**Speed now:** GLM-5.3 Maya-XS, matched uncached code and prose prompts at 10.6–10.8K: prefill 231.7 and 239.5 tok/s.
+The previous auto-chunk reference at 18.9K was 292 tok/s prefill and 11.3 cold / 12.7 cached decode (75% VRAM hit).
+DS4 (stopped) prefill ~375 tok/s at 40K warm, ~525 -> ~440 tok/s per chunk across a 456K read (x4 CUDA0 link,
 3.2 GB/s vs 13.6). Warm decode 55.6 tok/s on v1.1.65 with the 238/253 W caps. Hy4 (stopped): decode 25-30 tok/s.
 
 **Rollback tags:** `before-v1.1.75-20261123` (v1.1.72 + 0013), `before-v1.1.70-20261120` (v1.1.67 + #1040 + 0013/0015), `before-hy4b-20261118` (first 0015), `before-v1.1.67-20261118` (v1.1.65 + 0013/0014), `before-v1.1.65-20261117` (v1.1.58 + 0013/0014), `before-v1.1.58-20261111` (v1.1.56 + 0012-0014), `before-906-20261107` (read-ahead without 0014), `before-v1.1.56-20261107` (v1.1.55).
 
-**Post-diagnostic verification (2026-11-23):** Maya-XS `default` restored on port 8088. Health, model listing, and a
-short completion passed. The runner had zero restarts and all four cards retained VRAM headroom.
+**4,096-token profile verification (2026-11-23):** Maya-XS `default` on port 8088. Health and model listing passed.
+The uncached 10,793-token code prompt reached 233.9 tok/s and returned 64 tokens. The runner had zero restarts and
+all four cards retained VRAM headroom.
 
 ## Log
+
+### 2026-11-23 Full GLM-5.3 uses 4,096-token prefill chunks
+- What: set `--prefill 4096` in the repo and managed `maya-glm53-xs/default` profile, then started only
+  cluster `0663b08f`. Image `:v1.1.75-ra` (`a957a466`).
+- Why: the isolated candidate read both matched uncached prompts in three pipeline chunks. The auto setting used two.
+- Effect: API prefill rose from 207.6 to 231.7 tok/s on 10,793 code tokens (+11.6%) and from 224.6 to 239.5 tok/s
+  on 10,629 prose tokens (+6.6%). Code decode held at 12.5 tok/s. Prose decode fell from 12.9 to 11.1 tok/s in the
+  320-token trial, with draft acceptance dropping from 223 to 195 of 318. Total request time moved from 77.85
+  to 72.23 seconds for code and from 72.72 to 73.84 for prose.
+- Live verification: all four parts accepted the chunk cap. The code prompt reached 233.9 tok/s through the
+  managed API and produced a 64-token completion. Engine logs showed three chunks. Health, model listing, GPU
+  allocation, and zero container restarts were verified.
+- Other candidates: fixed PCIe shares 0 and 0.12 fell behind measured auto on prose. The experimental HIP row-halves
+  build mapped 105 GiB across both sockets and four GPUs, but the isolated benchmark request was rejected for
+  missing authentication. There is no decode comparison for that build. Logs and scratch patches are on ubt26
+  under `/mnt/scratch/glm-adjacent.l9rpkg`.
+- Rollback: restore only family `maya-glm53-xs`, profile `default`, from manager snapshot
+  `20261123T222914260090Z_before-glm53-prefill`. Set the matching repo argument back to `--prefill auto`.
+- Commit: this entry's commit.
 
 ### 2026-11-23 Full GLM-5.3 NUMA and prefill diagnostics
 - What: benchmarked the Maya-XS default profile on v1.1.75-ra, checked HIP host registration and NUMA placement,
