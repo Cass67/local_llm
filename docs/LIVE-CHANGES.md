@@ -57,7 +57,31 @@ hit). DS4 (stopped) prefill ~375 tok/s at 40K warm, ~525 -> ~440 tok/s per chunk
 
 **Rollback tags:** `before-v1.1.75-20261123` (v1.1.72 + 0013), `before-v1.1.70-20261120` (v1.1.67 + #1040 + 0013/0015), `before-hy4b-20261118` (first 0015), `before-v1.1.67-20261118` (v1.1.65 + 0013/0014), `before-v1.1.65-20261117` (v1.1.58 + 0013/0014), `before-v1.1.58-20261111` (v1.1.56 + 0012-0014), `before-906-20261107` (read-ahead without 0014), `before-v1.1.56-20261107` (v1.1.55).
 
+**Post-diagnostic verification (2026-11-23):** Maya-XS `default` restored on port 8088. Health, model listing, and a
+short completion passed. The runner had zero restarts and all four cards retained VRAM headroom.
+
 ## Log
+
+### 2026-11-23 Full GLM-5.3 NUMA and prefill diagnostics
+- What: benchmarked the Maya-XS default profile on v1.1.75-ra, checked HIP host registration and NUMA placement,
+  then ran an instrumented Maya binary against the same pack in a network-isolated container. The diagnostic
+  was runtime-only. Its patch, inputs, and logs are on ubt26 under `/mnt/scratch/glm-adjacent.l9rpkg`.
+- Decode: all four gfx1100 devices returned zero for `hipDeviceAttributeCanUseHostPointerForRegisteredMem`.
+  Maya exits `numa_pinned` before evaluating row halves, so a config-only A/B could not change placement.
+  The temporary profile was removed. A two-page `hipHostRegister` test returned the same device address
+  and passed a kernel read on every GPU. Inside the managed runner, `mbind` and `move_pages` verified
+  one page on each socket. Full expert-arena placement and decode improvement still need measurement.
+- Baseline: 2,662 / 7,857 / 17,739 uncached prompt tokens at 126 / 217.6 / 311.1 tok/s.
+  The 400-token counting continuations ran at 16.5 / 14.4 / 20.4 tok/s with 93–100% draft acceptance.
+- Prefill: sampled 6,384 neighboring query pairs across 21 full indexer layers on each of three inputs
+  (records 17,721 tokens, code 10,745, prose 10,583). The selected top-2,048 KV rows overlapped by
+  83.1–85.5% at 2–8K and 75.6–77.6% in the 8–16K bucket. The records prompt measured 70.7% beyond 16K.
+  A shared gather could eliminate 35–43% of logical KV-row loads for these samples, before cache effects or
+  extra kernel work.
+- Rollback: the diagnostic container exits and the manager restarts `maya-glm53-xs/default` using the existing
+  image tag. The initial diagnostic invocation rejected an extra command argument and was retried with the
+  corrected argument list.
+- Commit: this entry's commit.
 
 ### 2026-11-23 Maya v1.1.75 + 0016 (glm-dsa fix)
 - What: `local-llm-runner-maya:v1.1.75-ra` a957a466 = v1.1.75 (8621f7a7) + 0013 + new 0016, built in ubt26
