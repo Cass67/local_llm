@@ -12,8 +12,9 @@
 FROM ubuntu:24.04
 
 ARG MAYA_REPO=https://github.com/mw00/project-maya.git
-# v1.1.75 (#1026 reserve held all run; GLM same-answers default - we set MAYA_GLM_SAME_ANSWERS=0; rest Inkling 2 Mini)
-ARG MAYA_REF=8621f7a7179840dbc2513130e3c0a11377a1e559
+# v1.1.78 (full GLM-5.3 FFN-width fix upstream as 3f63499 = our 0016/PR #1191; GLM CPU-lane pinning default on 2-socket hosts;
+# #1182 shard mappings dropped after load). v1.1.75: GLM same-answers default - we set MAYA_GLM_SAME_ANSWERS=0.
+ARG MAYA_REF=1016876a387e332fc5bf8bb82030fca7dc2821b2
 ARG ROCM_TARBALL=https://rocm.nightlies.amd.com/tarball-multi-arch/therock-dist-linux-gfx110X-all-10.0.0a20260730.tar.gz
 # the ggml maya.py's setup pins (third_party/llama.cpp)
 ARG LLAMA_CPP_COMMIT=3cf03257f219afbe7334045ff7c6a06ac68c627d
@@ -45,7 +46,7 @@ RUN set -e; git init -q /opt/maya/src/third_party/llama.cpp; cd /opt/maya/src/th
 # DS4_LANE_PF=N: the lane's workers read the first N guesses into the caches while the GPU runs; DS4_LANE_TRACE),
 # branch ds4-decode-graph a08d45e on Cass67/project-maya. +3.5-5% warm decode on the T7910 (runner/maya/diagnostics).
 # 0014 (PR #906) dropped at v1.1.67: upstream as c89ebef.
-# 0016 (v1.1.75): glm-dsa layers set Ly.ff/ffd/f0 - upstream left them 0 (TP rework), full GLM-5.3 launches failed.
+# 0016 (glm-dsa Ly.ff/ffd/f0) dropped at v1.1.78: upstream as 3f63499 (#1200, our PR #1191).
 # 0017: MAYA_GLM_ROW_HALVES on HIP - the 7900 XT reports no CanUseHostPointerForRegisteredMem, yet maps registered
 # memory at the host address; numa_pinned now checks that mapping instead of refusing. +3% GLM-5.3 decode on the T7910.
 # 0015 (maya-hy4 on HIP) dropped at v1.1.70: upstream since v1.1.68 (device code, CMake HIP target).

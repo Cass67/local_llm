@@ -18,10 +18,10 @@ env `MAYA_GLM_RESERVE_MB=512`, `MAYA_GLM_RAM_HEADROOM_GB=16`, `MAYA_GLM_PREFILL_
 `MAYA_GLM_SPLIT_CARDS=19.89:800,19.89:800,19.89:800,19.89:800` (real bandwidth for the split search; HIP reads 100 GB/s),
 `MAYA_GLM_SPLIT_LOG=1`, `MAYA_GLM_SAME_ANSWERS=0` (v1.1.75's fixed draft length / no lane re-plan off), `MAYA_GLM_ROW_HALVES=1` (RAM-tier expert rows split per socket, patch 0017); temp 1.0 / top_p 0.95, effort high. Split auto -> 22/16/20/20.
 
-**Image:** `local-llm-runner-maya:latest` = `:v1.1.75-ra2` (`81186e2e`): Maya v1.1.75 (8621f7a7) + patches in
+**Image:** `local-llm-runner-maya:latest` = `:v1.1.78-ra` (`bf7e2dd2`): Maya v1.1.78 (1016876a) + patches in
 `runner/maya/patches` (ML4 families need image `:v1.1.56-ra906`):
 - 0013: DS4 CPU-lane read-ahead (engine branch `ds4-decode-graph` a08d45e on Cass67/project-maya).
-- 0016: glm-dsa layers set `Ly.ff/ffd/f0` (v1.1.75 left them 0 -> every full GLM-5.3 launch failed).
+- 0016 dropped at v1.1.78: the glm-dsa FFN-width fix is upstream (3f63499, #1200, our PR #1191).
 - 0017: `MAYA_GLM_ROW_HALVES` on HIP (the 7900 XT reports no `CanUseHostPointerForRegisteredMem`; the patch checks the mapping instead).
 - 0015 dropped: maya-hy4 on HIP is upstream since v1.1.68. 0014 dropped: #906 is upstream (c89ebef).
 
@@ -57,12 +57,26 @@ The previous auto-chunk reference at 18.9K was 292 tok/s prefill and 11.3 cold /
 DS4 (stopped) prefill ~375 tok/s at 40K warm, ~525 -> ~440 tok/s per chunk across a 456K read (x4 CUDA0 link,
 3.2 GB/s vs 13.6). Warm decode 55.6 tok/s on v1.1.65 with the 238/253 W caps. Hy4 (stopped): decode 25-30 tok/s.
 
-**Rollback tags:** `before-0017-20261124` (v1.1.75 + 0013/0016, `a957a466`), `before-v1.1.75-20261123` (v1.1.72 + 0013), `before-v1.1.70-20261120` (v1.1.67 + #1040 + 0013/0015), `before-hy4b-20261118` (first 0015), `before-v1.1.67-20261118` (v1.1.65 + 0013/0014), `before-v1.1.65-20261117` (v1.1.58 + 0013/0014), `before-v1.1.58-20261111` (v1.1.56 + 0012-0014), `before-906-20261107` (read-ahead without 0014), `before-v1.1.56-20261107` (v1.1.55).
+**Rollback tags:** `before-v1.1.78-20261124` (v1.1.75 + 0013/0016/0017, `81186e2e`), `before-0017-20261124` (v1.1.75 + 0013/0016, `a957a466`), `before-v1.1.75-20261123` (v1.1.72 + 0013), `before-v1.1.70-20261120` (v1.1.67 + #1040 + 0013/0015), `before-hy4b-20261118` (first 0015), `before-v1.1.67-20261118` (v1.1.65 + 0013/0014), `before-v1.1.65-20261117` (v1.1.58 + 0013/0014), `before-v1.1.58-20261111` (v1.1.56 + 0012-0014), `before-906-20261107` (read-ahead without 0014), `before-v1.1.56-20261107` (v1.1.55).
 
 **GLM-5.3 KV streaming:** All four GPUs cache 32,768 positions per DSA layer in VRAM. The full latent cache is
 backed by 13.9 GB of pinned RAM. Indexer keys remain in VRAM. The GPU expert pools total 55.5 GiB.
 
 ## Log
+
+### 2026-11-24 Maya v1.1.78 (0016 upstream)
+- What: image `local-llm-runner-maya:v1.1.78-ra` (`bf7e2dd2`) = v1.1.78 (1016876a) + 0013 + 0017, built from a synced
+  copy in ubt26 `~/scratch/build-v1178` (buildx zstd), retagged `:latest`; 0016 deleted. Cluster `0663b08f` restarted
+  via `POST /api/clusters/0663b08f/start` (family `maya-glm53-xs`, profile `default`, unchanged).
+- Why: upstream fixed the full GLM-5.3 FFN widths itself (3f63499, #1200, crediting our PR #1191, closed unmerged)
+  and added a full-model load check. Also: GLM CPU-lane threads pinned one per core on 2-socket hosts with 3+ GPUs
+  (default, `MAYA_GLM_CPU_PIN=0` turns it off), shard mappings dropped after load (#1182).
+- Effect: health ok, version 1.1.78, 0 restarts, row halves on in every arena, VRAM 98-99%, 0 launch errors.
+  Router smoke (auto, effort high): 181 tokens in 14 s, finish=stop, reasoning separate. 1K prompt: prefill 76,
+  decode 12.48 tok/s.
+- Rollback: `docker tag local-llm-runner-maya:before-v1.1.78-20261124 local-llm-runner-maya:latest` then
+  `POST /api/clusters/0663b08f/start` (same body); restore 0016 and `MAYA_REF` 8621f7a7 from git.
+- Commit: this entry's commit.
 
 ### 2026-11-24 Full GLM-5.3 splits RAM-tier expert rows across both sockets (patch 0017)
 - What: image `local-llm-runner-maya:v1.1.75-ra2` (`81186e2e`) = v1.1.75 + 0013 + 0016 + new 0017, built from a synced
