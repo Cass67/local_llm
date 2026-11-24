@@ -46,6 +46,8 @@ RUN set -e; git init -q /opt/maya/src/third_party/llama.cpp; cd /opt/maya/src/th
 # branch ds4-decode-graph a08d45e on Cass67/project-maya. +3.5-5% warm decode on the T7910 (runner/maya/diagnostics).
 # 0014 (PR #906) dropped at v1.1.67: upstream as c89ebef.
 # 0016 (v1.1.75): glm-dsa layers set Ly.ff/ffd/f0 - upstream left them 0 (TP rework), full GLM-5.3 launches failed.
+# 0017: MAYA_GLM_ROW_HALVES on HIP - the 7900 XT reports no CanUseHostPointerForRegisteredMem, yet maps registered
+# memory at the host address; numa_pinned now checks that mapping instead of refusing. +3% GLM-5.3 decode on the T7910.
 # 0015 (maya-hy4 on HIP) dropped at v1.1.70: upstream since v1.1.68 (device code, CMake HIP target).
 # The ds4 NUMA (MPOL_LOCAL, needs CapAdd SYS_NICE - runtime.py) and down-act-copy patches landed in v1.1.36 (#562, #561);
 # --experts N (old 0006) in v1.1.41 (#564), DS4_IQ1S_ROWS + the HIP wall_clock64 pull clock (old 0007) in v1.1.41 (#563).

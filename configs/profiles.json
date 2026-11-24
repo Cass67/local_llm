@@ -3470,7 +3470,7 @@
    "profiles": {
     "default": {
      "backend": "maya",
-     "context": 65536,
+     "context": 262144,
      "visible_devices": "0,1,2,3",
      "load_timeout_s": 1800,
      "served_model_name": "maya-glm53-xs",
@@ -3488,7 +3488,9 @@
       "--prefill",
       "4096",
       "--kv-streaming",
-      "off"
+      "on",
+      "--kv-resident",
+      "32768"
      ],
      "maya_env": {
       "MAYA_GLM_RESERVE_MB": "512",
@@ -3497,7 +3499,8 @@
       "MAYA_GLM_PREFILL_MB": "4096",
       "MAYA_GLM_SPLIT_CARDS": "19.89:800,19.89:800,19.89:800,19.89:800",
       "MAYA_GLM_SPLIT_LOG": "1",
-      "MAYA_GLM_SAME_ANSWERS": "0"
+      "MAYA_GLM_SAME_ANSWERS": "0",
+      "MAYA_GLM_ROW_HALVES": "1"
      },
      "maya_server": {
       "reasoning_effort": "high",

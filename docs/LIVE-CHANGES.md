@@ -10,18 +10,19 @@ before -> after as that change's gain. The figures do not chain into one number.
 ## Live now
 
 **Model:** `maya-glm53-xs` (full GLM-5.3 744B, Maya-XS, upstream glm-dsa on engine `maya`, args/env below) on
-cluster `0663b08f`, port 8088, ctx 65536, 4x RX 7900 XT, Dell T7910 (2x E5-2699 v4, 1 TB RAM). DS4
+cluster `0663b08f`, port 8088, ctx 262144, 4x RX 7900 XT, Dell T7910 (2x E5-2699 v4, 1 TB RAM). DS4
 (`maya-dsv41-q4xl-huihui`, the usual default) and Hy4 (`maya-hy4-flash-q4km`) are configured but stopped.
 
-**GLM-5.3 args:** `--glm-pack /mnt/models/maya-glm53/Maya-XS/pack --expert-cache auto --prefill 4096 --kv-streaming off`;
+**GLM-5.3 args:** `--glm-pack /mnt/models/maya-glm53/Maya-XS/pack --expert-cache auto --prefill 4096 --kv-streaming on --kv-resident 32768`;
 env `MAYA_GLM_RESERVE_MB=512`, `MAYA_GLM_RAM_HEADROOM_GB=16`, `MAYA_GLM_PREFILL_SUB=1024`, `MAYA_GLM_PREFILL_MB=4096`,
 `MAYA_GLM_SPLIT_CARDS=19.89:800,19.89:800,19.89:800,19.89:800` (real bandwidth for the split search; HIP reads 100 GB/s),
-`MAYA_GLM_SPLIT_LOG=1`, `MAYA_GLM_SAME_ANSWERS=0` (v1.1.75's fixed draft length / no lane re-plan off); temp 1.0 / top_p 0.95, effort high. Split auto -> 22/16/20/20.
+`MAYA_GLM_SPLIT_LOG=1`, `MAYA_GLM_SAME_ANSWERS=0` (v1.1.75's fixed draft length / no lane re-plan off), `MAYA_GLM_ROW_HALVES=1` (RAM-tier expert rows split per socket, patch 0017); temp 1.0 / top_p 0.95, effort high. Split auto -> 22/16/20/20.
 
-**Image:** `local-llm-runner-maya:latest` = `:v1.1.75-ra` (`a957a466`): Maya v1.1.75 (8621f7a7) + patches in
+**Image:** `local-llm-runner-maya:latest` = `:v1.1.75-ra2` (`81186e2e`): Maya v1.1.75 (8621f7a7) + patches in
 `runner/maya/patches` (ML4 families need image `:v1.1.56-ra906`):
 - 0013: DS4 CPU-lane read-ahead (engine branch `ds4-decode-graph` a08d45e on Cass67/project-maya).
 - 0016: glm-dsa layers set `Ly.ff/ffd/f0` (v1.1.75 left them 0 -> every full GLM-5.3 launch failed).
+- 0017: `MAYA_GLM_ROW_HALVES` on HIP (the 7900 XT reports no `CanUseHostPointerForRegisteredMem`; the patch checks the mapping instead).
 - 0015 dropped: maya-hy4 on HIP is upstream since v1.1.68. 0014 dropped: #906 is upstream (c89ebef).
 
 **Hy4 args:** `--pack /mnt/models/angelslim-hy4-flash/maya-hy4 --max-context 524288 --tp 0 --mtp --chunk 2048
@@ -51,18 +52,58 @@ rest on the CPU lane), sampling temp 0.9 / top_p 1.0, effort high. No `HY4_*` en
 04/a3 253 W, 09/a6 238 W (BIOS floors); `amdgpu-powercap.service` (raise to 333 W) disabled.
 GPU 04:00.0 sits in Slot1 (root port 00:01.1, capped x4 Gen3); Slot2 (05:00.0, x16) is empty since the 11-10 rack move.
 
-**Speed now:** GLM-5.3 Maya-XS, matched uncached code and prose prompts at 10.6–10.8K: prefill 231.7 and 239.5 tok/s.
+**64K speed reference:** GLM-5.3 Maya-XS, matched uncached code and prose prompts at 10.6–10.8K: prefill 231.7 and 239.5 tok/s.
 The previous auto-chunk reference at 18.9K was 292 tok/s prefill and 11.3 cold / 12.7 cached decode (75% VRAM hit).
 DS4 (stopped) prefill ~375 tok/s at 40K warm, ~525 -> ~440 tok/s per chunk across a 456K read (x4 CUDA0 link,
 3.2 GB/s vs 13.6). Warm decode 55.6 tok/s on v1.1.65 with the 238/253 W caps. Hy4 (stopped): decode 25-30 tok/s.
 
-**Rollback tags:** `before-v1.1.75-20261123` (v1.1.72 + 0013), `before-v1.1.70-20261120` (v1.1.67 + #1040 + 0013/0015), `before-hy4b-20261118` (first 0015), `before-v1.1.67-20261118` (v1.1.65 + 0013/0014), `before-v1.1.65-20261117` (v1.1.58 + 0013/0014), `before-v1.1.58-20261111` (v1.1.56 + 0012-0014), `before-906-20261107` (read-ahead without 0014), `before-v1.1.56-20261107` (v1.1.55).
+**Rollback tags:** `before-0017-20261124` (v1.1.75 + 0013/0016, `a957a466`), `before-v1.1.75-20261123` (v1.1.72 + 0013), `before-v1.1.70-20261120` (v1.1.67 + #1040 + 0013/0015), `before-hy4b-20261118` (first 0015), `before-v1.1.67-20261118` (v1.1.65 + 0013/0014), `before-v1.1.65-20261117` (v1.1.58 + 0013/0014), `before-v1.1.58-20261111` (v1.1.56 + 0012-0014), `before-906-20261107` (read-ahead without 0014), `before-v1.1.56-20261107` (v1.1.55).
 
-**4,096-token profile verification (2026-11-23):** Maya-XS `default` on port 8088. Health and model listing passed.
-The uncached 10,793-token code prompt reached 233.9 tok/s and returned 64 tokens. The runner had zero restarts and
-all four cards retained VRAM headroom.
+**GLM-5.3 KV streaming:** All four GPUs cache 32,768 positions per DSA layer in VRAM. The full latent cache is
+backed by 13.9 GB of pinned RAM. Indexer keys remain in VRAM. The GPU expert pools total 55.5 GiB.
 
 ## Log
+
+### 2026-11-24 Full GLM-5.3 splits RAM-tier expert rows across both sockets (patch 0017)
+- What: image `local-llm-runner-maya:v1.1.75-ra2` (`81186e2e`) = v1.1.75 + 0013 + 0016 + new 0017, built from a synced
+  copy of `runner/maya` in ubt26 `/mnt/scratch/maya-v1.1.75-ra2` (buildx zstd), retagged `:latest`. Added
+  `MAYA_GLM_ROW_HALVES=1` to the repo and managed `maya-glm53-xs/default` profile; the profile PUT restarted only
+  cluster `0663b08f`.
+- Why: Maya's row halves (each RAM-tier expert's low rows on node 0, high rows on node 1, CPU-lane threads read
+  their own node's rows) never engaged on HIP: `numa_pinned` refuses when `CanUseHostPointerForRegisteredMem` is 0,
+  which every 7900 XT reports although registered memory maps at the host address. 0017 checks that mapping
+  (`hipHostGetDevicePointer` == host pointer) instead and keeps the old fallback otherwise.
+- Effect: isolated A/B on :18088 with the live profile, stock vs 0017, order stock/rows/rows/stock, the same 6 fresh
+  prompts per round for both arms (temp 0, 160 tokens): decode 14.51 -> 14.95 tok/s mean (+3.0%), 9 of 12 paired
+  prompts faster. Upstream reports +8% on 2x E5-2690 v4; not reproduced here. Answers are meant to be bit-identical.
+  Same session: lossless per-request `strata_tune` sweeps (CPU threads, PCIe share, CPU split, eviction, promotion,
+  MTP keep, prefetch) all measured at or below the defaults; `miss_skip_w` 0.15 from layer 23 (+25% decode) was
+  rejected by a teacher-forced KL check (KL 0.36, top-1 77.6%, PPL +25%), 0.10 (+8%) also not adopted (KL 0.11).
+  Scripts and logs: ubt26 `~/scratch/glm53-xs/sweep*.{py,log}`, `/mnt/scratch/glm53-kl`, `/mnt/scratch/rowhalves`.
+- Live verification: every part logged `RAM arena ... in row halves (nodes 0 / 1)` (11 arenas), engine RAM 73.7 / 70.1 GB
+  on nodes 0 / 1, health ok, ctx 262144, short completion correct, VRAM 98-99%, 0 restarts, first two cold decodes
+  13.2 / 13.6 tok/s.
+- Rollback: `docker tag local-llm-runner-maya:before-0017-20261124 local-llm-runner-maya:latest`, restore
+  `maya-glm53-xs/default` from manager snapshot `20261124T014834024169Z_before-glm53-row-halves` (drops the env and
+  restarts the cluster), and remove `MAYA_GLM_ROW_HALVES` from the repo profile.
+- Commit: this entry's commit.
+
+### 2026-11-23 Full GLM-5.3 serves a 256K window with RAM-backed KV
+- What: set `context=262144`, `--kv-streaming on`, and `--kv-resident 32768` in the repo and managed
+  `maya-glm53-xs/default` profile. Retained the tested 4,096-token prefill limit and image `:v1.1.75-ra`.
+  The manager restarted only cluster `0663b08f`. The pinned engine source supports full-model streaming.
+  An explicit resident window is needed to force it when the whole cache fits on the GPUs.
+- Effect: each GPU logged 32,768 resident positions per DSA layer and the rest of the latent capacity backed
+  by pinned RAM. Total host allocation was 13.9 GB. The GPU expert pools grew from 44.3 GiB at resident 256K
+  to 55.5 GiB with streaming. The layer split returned to 22/16/20/20.
+- Verification: runner health, manager model listings, and a short completion passed. The 68,496-token
+  uncached smoke prompt returned both verification words. Probe inputs, results, and allocation logs are in
+  `/mnt/scratch/glm-adjacent.l9rpkg` on ubt26.
+- Rollback: restore only `maya-glm53-xs/default` from manager snapshot
+  `20261123T230225566959Z_before-glm53-256k-streaming` for 256K with resident KV, or
+  `20261123T225828236991Z_before-glm53-256k` for the previous 64K profile. Match the repo profile to the
+  chosen snapshot. The resident 256K profile passed health, model listing, and a short completion.
+- Commit: this entry's commit.
 
 ### 2026-11-23 Full GLM-5.3 uses 4,096-token prefill chunks
 - What: set `--prefill 4096` in the repo and managed `maya-glm53-xs/default` profile, then started only

@@ -1,0 +1,59 @@
+--- a/src/core/glm_fast_path.cu
++++ b/src/core/glm_fast_path.cu
+@@ -445,17 +445,25 @@
+     const char* v = getenv("MAYA_GLM_NUMA");
+     const auto nodes = numa_nodes();
+     if ((v != nullptr && std::atoi(v) == 0) || nodes.size() < 2) return nullptr;
++    static const bool halves = getenv("MAYA_GLM_ROW_HALVES") != nullptr && std::atoi(getenv("MAYA_GLM_ROW_HALVES")) != 0;
+     int dev = 0, ok = 0;
+     cudaGetDevice(&dev);
+-    if (cudaDeviceGetAttribute(&ok, cudaDevAttrCanUseHostPointerForRegisteredMem, dev) != cudaSuccess || !ok) {
++    const bool direct_host_pointer =
++        cudaDeviceGetAttribute(&ok, cudaDevAttrCanUseHostPointerForRegisteredMem, dev) == cudaSuccess && ok;
++#if defined(MAYA_USE_HIP)
++    // Some HIP devices report no direct pointer support despite mapping memory at the host address.
++    const bool check_mapping = !direct_host_pointer && halves && rl != nullptr;
++#else
++    constexpr bool check_mapping = false;
++#endif
++    if (!direct_host_pointer) {
+         cudaGetLastError();
+-        return nullptr;
++        if (!check_mapping) return nullptr;
+     }
+     void* p = mmap(nullptr, bytes, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
+     if (p == MAP_FAILED) return nullptr;
+     unsigned long mask[4] = {0, 0, 0, 0};
+     for (int n : nodes) mask[n / 64] |= 1ul << (n % 64);
+-    static const bool halves = getenv("MAYA_GLM_ROW_HALVES") != nullptr && std::atoi(getenv("MAYA_GLM_ROW_HALVES")) != 0;
+     if (halves && rl != nullptr) {
+         // 4 KB pages (a 2 MB page would span both halves); each range preferred on its node: a full node spills
+         const size_t pg = 4096, gh = rl->gu / 2, dh = (rl->blob - rl->doff) / 2;
+@@ -483,6 +491,15 @@
+                     munmap(p, bytes);
+                     return nullptr;
+                 }
++                if (check_mapping) {
++                    void* device_pointer = nullptr;
++                    if (cudaHostGetDevicePointer(&device_pointer, p, 0) != cudaSuccess || device_pointer != p) {
++                        cudaGetLastError();
++                        cudaHostUnregister(p);
++                        munmap(p, bytes);
++                        return nullptr;
++                    }
++                }
+                 const int i = g_rh_n.load();
+                 if (i < 32) {
+                     g_rh[i] = {(const uint8_t*) p, (const uint8_t*) p + bytes, *rl, n0, n1};
+@@ -497,6 +514,11 @@
+             std::fprintf(stderr, "glm fast: CUDA%d row halves: this layout's halves are not whole pages (stride %zu gu %zu "
+                                  "doff %zu blob %zu) - interleaved\n", dev, rl->stride, rl->gu, rl->doff, rl->blob);
+         }
++    }
++    // Keep the existing HIP fallback when the row layout cannot be placed.
++    if (check_mapping) {
++        munmap(p, bytes);
++        return nullptr;
+     }
+     // huge pages only while free 2 MB blocks cover the tier (/proc/buddyinfo, orders 9 and up): otherwise every 2 MB
+     // fault of a MADV_HUGEPAGE region compacts memory on the spot (transparent_hugepage/defrag "madvise") and mostly
