@@ -1,6 +1,8 @@
+diff --git a/src/ik2/ik2_main.cu b/src/ik2/ik2_main.cu
+index ddf91a9..42ccc89 100644
 --- a/src/ik2/ik2_main.cu
 +++ b/src/ik2/ik2_main.cu
-@@ -3431,6 +3431,23 @@
+@@ -3817,6 +3817,23 @@ void two_send_mail(const Model& M, int l, Work& W, bool exp_tc, TwoGpu& T) {
          k::experts_down(T.blob, c.K, Ly.ty[2], Ly.eb[0] + Ly.eb[1], T.h16, C, c.F, T.y32, T.s);
      }
      k::mail_publish(T.blob, T.y32, c.K, C, (float*) (d1 + T.ml.rows), (unsigned*) (d1 + T.ml.rows_word), n, T.s);
@@ -24,7 +26,7 @@
  #if defined(_WIN32)
      (void) cudaStreamQuery(T.s);
  #endif
-@@ -4148,6 +4165,9 @@
+@@ -4534,6 +4551,9 @@ void pfx_log() {
  }
  
  // one token's launches: its embedding row in W.emb_h and its position in W.pos_h[0] (pinned host; copied first)
@@ -34,7 +36,7 @@
  void fast_token_launches(Model& M, Work& W, OutMode out_mode) {
      const Config& c = M.c;
      const int C = c.C, HD = c.H * c.D, KD = c.KV * c.D, HR = c.H * c.d_rel;
-@@ -4397,6 +4417,9 @@
+@@ -4783,6 +4803,9 @@ void fast_token_launches(Model& M, Work& W, OutMode out_mode) {
                  if (g_peer[p].as)
                      CU(cudaMemcpyAsync(g_peer[p].atop[g_ahead.par], g_ahead.top, (size_t) g_ahead.n * 4,
                                         cudaMemcpyDeviceToDevice, g_ahead.s));
@@ -44,10 +46,10 @@
              CU(cudaEventRecord(g_ahead.ev_top, g_ahead.s));
          }
          k::mv_f16(Ly.router16, c.E, C, W.xq, W.rlog, g_s);
-@@ -4486,7 +4509,12 @@
-                     k::off_ahead_plan(Ln.tab_tok ? Ln.tab_tok : Ln.tab_blob, nullptr, g_ahead.top, g_ahead.n, nl * c.E,
-                                       g_offs.host[nl], g_offs.tab ? 0 : Ln.slot_bytes, sn, g_ahead.fl, g_offs.cnt, cap,
-                                       g_ahead.s);
+@@ -4903,7 +4926,12 @@ void fast_token_launches(Model& M, Work& W, OutMode out_mode) {
+                         g_ahead.sb = Ln.slot_bytes;
+                     } else {
+ #endif
 -                    k::off_fetch_copy(g_ahead.fl, Ln.slot_bytes, g_offs.blocks, g_ahead.s);
 +#ifdef MAYA_USE_HIP
 +                    static const int ahead_blk = getenv("IK2_AHEAD_BLOCKS") ? std::atoi(getenv("IK2_AHEAD_BLOCKS")) : 24;
@@ -56,10 +58,10 @@
 +#endif
 +                    k::off_fetch_copy(g_ahead.fl, Ln.slot_bytes, ahead_blk > 0 ? ahead_blk : g_offs.blocks, g_ahead.s);
                      CU(cudaEventRecord(g_ahead.ev_d, g_ahead.s));
-                     g_ahead.pend = true;
-                 }
-@@ -5315,9 +5343,37 @@
-     g_ahead.w = dalloc<float>(16);
+ #ifdef MAYA_USE_SYCL
+                     }
+@@ -5754,9 +5782,37 @@ void ahead_setup(const Model& M) {
+ #endif
      g_ahead.fl = dalloc<k::OffFetch>(1);
      int n_peer = 0;
 +#ifdef MAYA_USE_HIP

@@ -28,8 +28,8 @@ env `MAYA_GLM_RESERVE_MB=512`, `MAYA_GLM_RAM_HEADROOM_GB=16`, `MAYA_GLM_PREFILL_
 `MAYA_GLM_SPLIT_CARDS=19.89:800,19.89:800,19.89:800,19.89:800` (real bandwidth for the split search; HIP reads 100 GB/s),
 `MAYA_GLM_SPLIT_LOG=1`, `MAYA_GLM_SAME_ANSWERS=0` (v1.1.75's fixed draft length / no lane re-plan off), `MAYA_GLM_ROW_HALVES=1` (RAM-tier expert rows split per socket, patch 0017); temp 1.0 / top_p 0.95, effort high. Split auto -> 22/16/20/20.
 
-**Image:** `local-llm-runner-maya:latest` = `:v1.1.89-ik2-vision` (`7cad91f6`): Maya v1.1.89 (c9f55601) + `inkling2v_patch.py` in `maya-vision` + patches in
-`runner/maya/patches` (ML4 families need image `:v1.1.56-ra906`):
+**Image:** `local-llm-runner-maya:latest` = `:v1.1.91-ik2` (`2fa75515`): Maya v1.1.91 (`ecda34a8`) + `inkling2v_patch.py` in `maya-vision` + patches in
+`runner/maya/patches` (rebased onto `v1.1.91`; ML4 families need image `:v1.1.56-ra906`):
 - 0013: DS4 CPU-lane read-ahead (engine branch `ds4-decode-graph` a08d45e on Cass67/project-maya).
 - 0016 dropped at v1.1.78: the glm-dsa FFN-width fix is upstream (3f63499, #1200, our PR #1191).
 - 0017: `MAYA_GLM_ROW_HALVES` on HIP (the 7900 XT reports no `CanUseHostPointerForRegisteredMem`; the patch checks the mapping instead).
@@ -73,12 +73,23 @@ The previous auto-chunk reference at 18.9K was 292 tok/s prefill and 11.3 cold /
 DS4 (stopped) prefill ~375 tok/s at 40K warm, ~525 -> ~440 tok/s per chunk across a 456K read (x4 CUDA0 link,
 3.2 GB/s vs 13.6). Warm decode 55.6 tok/s on v1.1.65 with the 238/253 W caps. Hy4 (stopped): decode 25-30 tok/s.
 
-**Rollback tags:** `before-ik2-vision-20261202` (v1.1.89 + 0013/0017–0021, no `inkling2v`, `d3ea14d5`), `before-0021-mgpu-kv-20261202` (v1.1.89 + 0013/0017–0020, `2294d39b`), `before-0020-peer-ahead-20261202` (v1.1.89 + 0013/0017/0018/0019, `7d9d6c58`), `before-0019-rdna3-iq-20261201` (v1.1.89 + 0013/0017/0018, `58dfd06e`), `before-v1.1.89-ik2-20261201` (v1.1.78 + 0013/0017, `bf7e2dd2`), `before-v1.1.78-20261124` (v1.1.75 + 0013/0016/0017, `81186e2e`), `before-0017-20261124` (v1.1.75 + 0013/0016, `a957a466`), `before-v1.1.75-20261123` (v1.1.72 + 0013), `before-v1.1.70-20261120` (v1.1.67 + #1040 + 0013/0015), `before-hy4b-20261118` (first 0015), `before-v1.1.67-20261118` (v1.1.65 + 0013/0014), `before-v1.1.65-20261117` (v1.1.58 + 0013/0014), `before-v1.1.58-20261111` (v1.1.56 + 0012-0014), `before-906-20261107` (read-ahead without 0014), `before-v1.1.56-20261107` (v1.1.55).
+**Rollback tags:** `before-v1.1.91-20261202` (v1.1.89 + 0013/0017–0021 + `inkling2v`, `7cad91f6`), `before-ik2-vision-20261202` (v1.1.89 + 0013/0017–0021, no `inkling2v`, `d3ea14d5`), `before-0021-mgpu-kv-20261202` (v1.1.89 + 0013/0017–0020, `2294d39b`), `before-0020-peer-ahead-20261202` (v1.1.89 + 0013/0017/0018/0019, `7d9d6c58`), `before-0019-rdna3-iq-20261201` (v1.1.89 + 0013/0017/0018, `58dfd06e`), `before-v1.1.89-ik2-20261201` (v1.1.78 + 0013/0017, `bf7e2dd2`), `before-v1.1.78-20261124` (v1.1.75 + 0013/0016/0017, `81186e2e`), `before-0017-20261124` (v1.1.75 + 0013/0016, `a957a466`), `before-v1.1.75-20261123` (v1.1.72 + 0013), `before-v1.1.70-20261120` (v1.1.67 + #1040 + 0013/0015), `before-hy4b-20261118` (first 0015), `before-v1.1.67-20261118` (v1.1.65 + 0013/0014), `before-v1.1.65-20261117` (v1.1.58 + 0013/0014), `before-v1.1.58-20261111` (v1.1.56 + 0012-0014), `before-906-20261107` (read-ahead without 0014), `before-v1.1.56-20261107` (v1.1.55).
 
 **GLM-5.3 KV streaming:** All four GPUs cache 32,768 positions per DSA layer in VRAM. The full latent cache is
 backed by 13.9 GB of pinned RAM. Indexer keys remain in VRAM. The GPU expert pools total 55.5 GiB.
 
 ## Log
+
+### 2026-12-02 Maya v1.1.91 (`ecda34a8`) + rebased `0018`–`0021` live on `maya-ik2-small`
+
+- What:
+  - Bumped `MAYA_REF` in `runner/maya/Dockerfile` from `v1.1.89` (`c9f55601`) to `v1.1.91` (`ecda34a8`), bringing in upstream's AMD RDNA 3+ HIP kernels (`ik2_rdna_iq.inc`, `ik2_rdna_pf.inc`, `ik2_rdna_rg.inc`, `ik2_rdna_at.inc`, AMD Q8_0 drafter), confidence-based drafting (`IK2_DRAFT_CONF`), CPU-lane auto-tuning, and the `serve/frontend.py` thinking-off first-line streaming fix.
+  - Rebased local patches `0018`–`0021` cleanly onto `v1.1.91` (`0013` and `0017` applied cleanly; `0019` wired ahead of upstream `rq_gu`/`rq_down` so `IK2_IQ_FAST=0` falls through to `ik2_rdna_iq.inc` for runtime A/B).
+  - Tagged previous `:latest` (`7cad91f6`, `v1.1.89-ik2-vision`) as `before-v1.1.91-20261202`, built `local-llm-runner-maya:v1.1.91-ik2` (`2fa75515`, zstd export), promoted to `:latest`, and restarted cluster `0663b08f` via `local-llm-mgmt`.
+- Why: pick up `v1.1.91`'s Inkling 2 AMD RDNA 3+ prefill/attention/drafting improvements and thinking-off streaming fix while keeping local 3-GPU HIP patches (`0018`–`0021`).
+- Effect: cluster `0663b08f` running on `2fa75515` (`VERSION=1.1.91`, `RestartCount=0`, VRAM `19.83 / 19.95 / 19.96 GiB`, `0 ms` KFD eviction delta); `:8088/v1/models` reports `status: loaded`, `n_ctx: 524288`, `input_modalities: ["text", "image", "video"]`; `:3200` chat completion returned `'OK'`. Matched `IK2_HOT=0` CLI A/B (`--gen 64`, 25-token prompt) produced 100% bit-identical output tokens vs `v1.1.89` (`7.76` vs `7.97 tok/s` synthetic decode; `1,988`-token prefill `353.1 tok/s`; note short-prompt `T = 25 <= 96` was `5.25 s` vs `3.28 s` on `v1.1.89` — `IK2_RDNA_RG=0` disables the new `gfx1151`-tuned short-prompt kernel if needed).
+- Rollback: `docker tag local-llm-runner-maya:before-v1.1.91-20261202 local-llm-runner-maya:latest` and restart cluster `0663b08f`.
+- Commit: updated in same commit.
 
 ### 2026-12-02 Live `maya-ik2-small` enabled CPU `maya-vision` (`inkling2v_patch.py` + `mmproj-Inkling-2-Small-F16.gguf`)
 

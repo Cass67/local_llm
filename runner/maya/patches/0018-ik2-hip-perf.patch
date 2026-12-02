@@ -1,12 +1,12 @@
 diff --git a/src/ik2/ik2_kernels.cu b/src/ik2/ik2_kernels.cu
-index 9c23413c..b4ae0ce7 100644
+index 1a55884..f766c30 100644
 --- a/src/ik2/ik2_kernels.cu
 +++ b/src/ik2/ik2_kernels.cu
-@@ -8104,29 +8104,43 @@ void two_take_rows_g(const uint8_t* const* blob, const int* n, const int* row, c
+@@ -8272,29 +8272,43 @@ void two_take_rows_g(const uint8_t* const* blob, const int* n, const int* row, c
      check("two_take_rows_g");
  }
  
--#ifndef MAYA_USE_HIP
+-#ifndef MAYA_GPU_PORTABLE
  // ---- the hand-off through host memory both map (two GPUs, IK2_PEER_DIRECT_SIGNAL=1: ik2_kernels.cuh, "Two GPUs, a visit's
 -// hand-off").  A word another GPU writes is read with ld.cv (a line kept from a read before counts as stale) and
 -// written with st.wt; a wait is one thread's, a short sleep between two reads, bounded on the card's timer.
@@ -49,7 +49,7 @@ index 9c23413c..b4ae0ce7 100644
  }
  // the block's thread 0 waits for the word to read n (false out of time: err has n); the block is together again
  __device__ __forceinline__ bool mail_wait(const unsigned* p, unsigned n, unsigned* err) {
-@@ -8140,7 +8154,11 @@ __device__ __forceinline__ bool mail_wait(const unsigned* p, unsigned n, unsigne
+@@ -8308,7 +8322,11 @@ __device__ __forceinline__ bool mail_wait(const unsigned* p, unsigned n, unsigne
                  seen = false;
                  break;
              }
@@ -61,19 +61,19 @@ index 9c23413c..b4ae0ce7 100644
          }
      }
      __syncthreads();
-@@ -8261,7 +8279,6 @@ void two_take_rows_mail_g(const uint8_t* const* blob, const int* n_g, const int*
+@@ -8429,7 +8447,6 @@ void two_take_rows_mail_g(const uint8_t* const* blob, const int* n_g, const int*
          blob, n_g, row_g, rows, rows_word, visit_n, C, y, err, h);
      check("two_take_rows_mail_g");
  }
--#endif  // MAYA_USE_HIP
+-#endif  // MAYA_GPU_PORTABLE
  void add(const float* a, const float* b, size_t n, float* y, cudaStream_t s) {
      if (!n) return;
-     add_kernel<<<grid(n), kBlk, 0, s>>>(a, b, n, y);
+     MAYA_LAUNCH(grid(n), kBlk, s, add_kernel)(a, b, n, y);
 diff --git a/src/ik2/ik2_main.cu b/src/ik2/ik2_main.cu
-index f236edd3..f2680450 100644
+index 4e18ae5..ddf91a9 100644
 --- a/src/ik2/ik2_main.cu
 +++ b/src/ik2/ik2_main.cu
-@@ -2566,7 +2566,7 @@ void run_prefill_moe(const Model& M, Layer& Ly, int l, int T, const uint16_t* xq
+@@ -2781,7 +2781,7 @@ void run_prefill_moe(const Model& M, Layer& Ly, int l, int T, const uint16_t* xq
                  return true;
              };
  #ifdef MAYA_USE_HIP
@@ -82,7 +82,7 @@ index f236edd3..f2680450 100644
                  // (AMD matrix cores, as the resident path's prompt: the layer's experts in batches of up to half the
                  //  ring's misses - the next batch's copies in flight while one runs - each tile one expert's rows, so
                  //  the same sums as with every expert in VRAM; one combine at the end in expert order)
-@@ -2989,6 +2989,27 @@ TwoGpu& g_two = g_peer[0];     // (the split: g_two.want / .on; GPU 1's own fiel
+@@ -3299,6 +3299,27 @@ TwoGpu& g_two = g_peer[0];     // (the split: g_two.want / .on; GPU 1's own fiel
  int g_peer_want = 1;           // --gpus N: N - 1 GPUs beside GPU 0
  int g_n_peer = 0;              // the ones that hold experts (two_setup)
  std::vector<uint8_t> g_held;   // [n_layer * E]: 1 + the index in g_peer of the GPU that holds the expert, 0 none
@@ -110,7 +110,7 @@ index f236edd3..f2680450 100644
  uint8_t* g_hold_d = nullptr;   // GPU 0: g_held, with two or more peers only (k::HeldBy; null: GPU 1's as ever)
  constexpr int kTwoWin = 8;   // a verify window's tokens at most (kBlockMax)
  // The split's misses on every GPU's link (IK2_SPLIT_FETCH, on by default where it applies): each expert in host memory
-@@ -3049,20 +3070,12 @@ PartState g_mpart;
+@@ -3359,20 +3380,12 @@ PartState g_mpart;
  // parity where the split's estimate (split_lane_us: the PC's own calibration, then the fetch and lane times measured
  // with every link copying) says it is the faster; =1 / fetch / cpu: by hand; =0: mode A.  (AMD: never.)
  bool split_lane_asked() {
@@ -131,7 +131,7 @@ index f236edd3..f2680450 100644
  }
  bool g_split_lane_auto = false;   // (the split's mode left to split_lane_us' estimates: IK2_LANE unset)
  // A token's expected expert time on the split (us, its layers' visits summed), mode A or lane parity: in each layer
-@@ -3317,6 +3330,7 @@ void two_send(const Model& M, int l, Work& W, bool exp_tc, TwoGpu& T) {
+@@ -3703,6 +3716,7 @@ void two_send(const Model& M, int l, Work& W, bool exp_tc, TwoGpu& T) {
      k::route_token(T.rlog, T.bias[l], c.E, c.K, c.route_scale, T.ftab.empty() ? T.tab[l] : T.ftab[l], T.sc[0][l],
                     T.sc[1][l], T.sc[2][l], rtop, rw, T.blob, T.tok, T.inv, T.sg, T.su, T.wt, T.s, T.xq, C,
                     exp_tc ? (uint16_t*) T.gu32 : nullptr);
@@ -139,15 +139,15 @@ index f236edd3..f2680450 100644
      if (g_mpart.on) {   // (its parts of the misses and its whole experts; the rest in two_send_part once GPU 0's are queued)
          const int p = (int) (&T - g_peer);
          PartGpu& G = g_mpart.peer[p];
-@@ -3372,7 +3386,6 @@ void two_take(const Model& M, Work& W, int l, int p) {
+@@ -3758,7 +3772,6 @@ void two_take(const Model& M, Work& W, int l, int p) {
      k::two_take_rows(W.blob, T.y_in, c.K, c.C, W.y32, g_s, held_by(c, l, W.route_d, p, true));
  }
  
--#if !defined(MAYA_USE_HIP)
+-#if !defined(MAYA_GPU_PORTABLE)
  // (IK2_PEER_DIRECT_SIGNAL=1: the same visit, its hand-off through host memory both map, without a copy - k::mail_send,
  // mail_recv, mail_publish, two_take_rows_mail.  GPU 0 writes x and the logits into the ring's slot; GPU 1's stream,
  // woken by an event once they are, copies the bytes in, routes and runs its picks as above and writes their rows into
-@@ -3403,6 +3416,7 @@ void two_send_mail(const Model& M, int l, Work& W, bool exp_tc, TwoGpu& T) {
+@@ -3789,6 +3802,7 @@ void two_send_mail(const Model& M, int l, Work& W, bool exp_tc, TwoGpu& T) {
      k::route_token(rlog, T.bias[l], c.E, c.K, c.route_scale, T.ftab.empty() ? T.tab[l] : T.ftab[l], T.sc[0][l], T.sc[1][l],
                     T.sc[2][l], rtop, rw, T.blob, T.tok, T.inv, T.sg, T.su, T.wt, T.s, xq, C,
                     exp_tc ? (uint16_t*) T.gu32 : nullptr);
@@ -155,7 +155,7 @@ index f236edd3..f2680450 100644
      peer_fetch(M, l, T, T.blob, rtop);
      if (g_lane) {
          k::off_gate_up_x(T.blob, T.cls, c.K, Ly.ty[0], Ly.eb[0], xq, C, c.F, T.sg, T.su, c.gate_cap, c.up_cap, T.hx, T.s);
-@@ -3429,11 +3443,9 @@ void two_take_mail(const Model& M, Work& W, int l, int p) {
+@@ -3815,11 +3829,9 @@ void two_take_mail(const Model& M, Work& W, int l, int p) {
      k::two_take_rows_mail(W.blob, (const float*) (d0 + T.ml.rows), (const unsigned*) (d0 + T.ml.rows_word), T.n, c.K, c.C, W.y32,
                            (unsigned*) (T.mail_d0 + T.ml.err), g_s, held_by(c, l, W.route_d, p, true));
  }
@@ -163,11 +163,11 @@ index f236edd3..f2680450 100644
  // (IK2_PEER_DIRECT_SIGNAL=1: a hand-off's wait that ran out of time is seen once the token's work is done - never an answer from
  // rows that are not there)
  void two_mail_check() {
--#if !defined(MAYA_USE_HIP)
+-#if !defined(MAYA_GPU_PORTABLE)
      for (int p = 0; p < g_n_peer; ++p) {
          const TwoGpu& T = g_peer[p];
          if (!T.mail) continue;
-@@ -3443,7 +3455,6 @@ void two_mail_check() {
+@@ -3829,7 +3841,6 @@ void two_mail_check() {
                  " waited more than " + std::to_string(k::kMailWaitNs / 1000000) + " ms for GPU " + std::to_string(T.dev) +
                  " - its work stopped or failed; the answers would not be its rows");
      }
@@ -175,17 +175,17 @@ index f236edd3..f2680450 100644
  }
  // ---- IK2_PF_GPU1=1 (two GPUs): the experts a prompt chunk needs that GPU 0's tier lacks run on GPU 1, which holds
  // them: the chunk's input over (through pinned host memory - no peer access between these cards), each expert's tokens
-@@ -3753,9 +3764,6 @@ void pfx_gemm(PfxPeer& Q, const uint16_t* Wt, int N, int Kd, const uint16_t* Xm,
+@@ -4139,9 +4150,6 @@ void pfx_gemm(PfxPeer& Q, const uint16_t* Wt, int N, int Kd, const uint16_t* Xm,
  
  // at load, before the split takes the other GPUs' room: each one's prompt scratch (a pass of cap tokens)
  void pfx_reserve(const Model& M, int cap) {
--#ifdef MAYA_USE_HIP
+-#ifdef MAYA_GPU_PORTABLE
 -    (void) M, (void) cap;   // (AMD: one GPU - the split is not offered there)
 -#else
      const char* v = getenv("IK2_PFX");
      if ((v && !std::atoi(v)) || cap <= 0 || M.c.n_pass != 1 || g_ep || g_tp || !g_off || !g_two.want) return;
      if (getenv("IK2_PF_GPU1") && std::atoi(getenv("IK2_PF_GPU1"))) return;   // (that way instead)
-@@ -3811,7 +3819,6 @@ void pfx_reserve(const Model& M, int cap) {
+@@ -4197,7 +4205,6 @@ void pfx_reserve(const Model& M, int cap) {
          g_pfx.want = true;
      }
      g_pfx.cap = cap;
@@ -193,52 +193,54 @@ index f236edd3..f2680450 100644
  }
  
  // after the split: which GPUs take a share, each link's speed and an expert's time measured
-@@ -4404,16 +4411,15 @@ void fast_token_launches(Model& M, Work& W, OutMode out_mode) {
+@@ -4790,10 +4797,8 @@ void fast_token_launches(Model& M, Work& W, OutMode out_mode) {
          const bool exp_tc = exp_mma && !g_lane && k::experts_mma_fits(Ly.ty[0], Ly.ty[1], Ly.ty[2], C, c.F);
          if (g_two.on)   // (two GPUs: GPU 1's picks there, beside GPU 0's - through the ring when IK2_PEER_DIRECT_SIGNAL=1)
              for (int p = 0; p < g_n_peer; ++p) {   // (more: each further GPU's picks there too)
--#if !defined(MAYA_USE_HIP)   // (the ring is NVIDIA's: g_two.mail stays false in a HIP build)
+-#if !defined(MAYA_GPU_PORTABLE)   // (the ring is NVIDIA's: g_two.mail stays false in a HIP build)
                  if (g_peer[p].mail) two_send_mail(M, l, W, exp_tc, g_peer[p]);
                  else
 -#endif
                  two_send(M, l, W, exp_tc, g_peer[p]);
              }
          k::route_token(W.rlog, Ly.probs_b, c.E, c.K, c.route_scale, Ly.tab_tok ? Ly.tab_tok : Ly.tab_blob, Ly.tab_sc[0],
-                        Ly.tab_sc[1], Ly.tab_sc[2], rtop, rw, W.blob, W.tok, W.inv, W.sg, W.su, W.wt, g_s, W.xq, C,
-                        exp_tc ? (uint16_t*) W.gu32 : nullptr);
+@@ -4802,7 +4807,8 @@ void fast_token_launches(Model& M, Work& W, OutMode out_mode) {
+ #ifdef MAYA_USE_SYCL
+         bool xp_done = false;   // (IK2_HFETCH: the visit's experts queued with its copies)
+ #endif
 -        if (g_off) {   // (the offload path: the picks the tier does not hold copied into staging, their slots filled)
 +        if (g_off) {
 +            skip_picks(M, l, 0, W.blob, rtop, rw, W.wt, nullptr, g_s);   // (the offload path: the picks the tier does not hold copied into staging, their slots filled)
              const auto& st = g_offs.stage[g_offs.pool[l]];
              if (g_lane) {   // (lane parity: every expert in ik2_exact.h's sums, the CPU lane beside the fetch)
                  k::off_lane_plan(W.blob, rtop, c.K, l * c.E, g_offs.host[l], g_offs.tab ? 0 : Ly.slot_bytes, st, g_offs.fl, g_offs.cnt,
-@@ -4426,10 +4432,8 @@ void fast_token_launches(Model& M, Work& W, OutMode out_mode) {
+@@ -4815,10 +4821,8 @@ void fast_token_launches(Model& M, Work& W, OutMode out_mode) {
                  k::off_lane_wait(g_offs.ls, g_offs.done_d, C, W.y32, g_s);
                  if (g_two.on)   // (lane parity on the split: the other GPUs' rows, their exact sums)
                      for (int p = 0; p < g_n_peer; ++p) {
--#if !defined(MAYA_USE_HIP)
+-#if !defined(MAYA_GPU_PORTABLE)
                          if (g_peer[p].mail) two_take_mail(M, W, l, p);
                          else
 -#endif
                          two_take(M, W, l, p);
                      }
                  combine_write(W, Ly, c.K, C, abl::cur());
-@@ -4499,10 +4503,8 @@ void fast_token_launches(Model& M, Work& W, OutMode out_mode) {
+@@ -4923,10 +4927,8 @@ void fast_token_launches(Model& M, Work& W, OutMode out_mode) {
          }
          if (g_two.on)
              for (int p = 0; p < g_n_peer; ++p) {
--#if !defined(MAYA_USE_HIP)
+-#if !defined(MAYA_GPU_PORTABLE)
                  if (g_peer[p].mail) two_take_mail(M, W, l, p);
                  else
 -#endif
                  two_take(M, W, l, p);
              }
          if (g_ahead.nl >= 0) CU(cudaStreamWaitEvent(g_s, g_ahead.ev_top, 0));   // (its reads of W.xq done)
-@@ -4916,11 +4918,15 @@ bool two_setup_one(Model& M, ExpertCache& EC, const std::vector<int>& cand, cons
+@@ -5340,11 +5342,15 @@ bool two_setup_one(Model& M, ExpertCache& EC, const std::vector<int>& cand, cons
                        hs && std::atoi(hs), hp && std::atoi(hp), yb, yb, "IK2_HOST_STAGE", err))
          die(err);
      CU(cudaSetDevice(0));
--#ifndef MAYA_USE_HIP
+-#ifndef MAYA_GPU_PORTABLE
      // (IK2_PEER_DIRECT_SIGNAL=1: the ring in host memory both cards map, its words at 0 - two_send_mail)
      if (const char* m = getenv("IK2_PEER_DIRECT_SIGNAL"); m && std::atoi(m)) {
          T.ml = k::mail_layout(C, c.E, K, kTwoWin);
@@ -252,7 +254,7 @@ index f236edd3..f2680450 100644
              (void) cudaGetLastError();
              die("IK2_PEER_DIRECT_SIGNAL=1: the ring's host memory (" + std::to_string(T.ml.ring >> 10) + " KiB, pinned and mapped) did not come");
          }
-@@ -4934,7 +4940,6 @@ bool two_setup_one(Model& M, ExpertCache& EC, const std::vector<int>& cand, cons
+@@ -5358,7 +5364,6 @@ bool two_setup_one(Model& M, ExpertCache& EC, const std::vector<int>& cand, cons
          T.mail = true;
          CU(cudaSetDevice(0));   // (the caller left GPU 0 current: back there)
      }
@@ -260,45 +262,45 @@ index f236edd3..f2680450 100644
      std::printf("%s: GPU %d (%s) holds %d experts (%.1f GiB, %.0f%% of the profile's picks), copied in %.1f s; "
                  "%s; GPUs of %s\nINFO hand-offs between GPUs: %s\n", g_peer_want == 1 ? "two GPUs" : "the split", T.dev,
                  p1.name, T.n_exp, used / 1073741824.0, 100.0 * v_own / v_all, now() - t0,
-@@ -6433,7 +6438,6 @@ void two_send_win_part2(const Model& M, int l, int T, int p) {
+@@ -7333,7 +7338,6 @@ void two_send_win_part2(const Model& M, int l, int T, int p) {
  #endif
      CU(cudaSetDevice(0));
  }
--#if !defined(MAYA_USE_HIP)
+-#if !defined(MAYA_GPU_PORTABLE)
  void two_send_win_mail(const Model& M, int l, Work& W, int T, bool tc, TwoGpu& G) {
      const Config& c = M.c;
      const Layer& Ly = M.L[l];
-@@ -6471,7 +6475,6 @@ void two_take_win_mail(const Model& M, Work& W, int T, int l, int p) {
+@@ -7371,7 +7375,6 @@ void two_take_win_mail(const Model& M, Work& W, int T, int l, int p) {
                              (const unsigned*) (d0 + G.ml.rows_word), G.n, S, c.C, W.y32,
                              (unsigned*) (G.mail_d0 + G.ml.err), g_s, held_by(c, l, W.route_d, p));
  }
 -#endif
  
- void fast_block_launches(Model& M, Work& W, int T, OutMode out_mode) {
-     const Config& c = M.c;
-@@ -6744,10 +6747,8 @@ void fast_block_launches(Model& M, Work& W, int T, OutMode out_mode) {
+ // (IK2_WIN_PROF=1, a measurement: a window's parts timed apart by its width, each waited for)
+ static const bool g_wprof = getenv("IK2_WIN_PROF") && std::atoi(getenv("IK2_WIN_PROF"));
+@@ -7660,10 +7663,8 @@ void fast_block_launches(Model& M, Work& W, int T, OutMode out_mode) {
                      two_send_win_part(M, l, W, T, p);
                      continue;
                  }
--#if !defined(MAYA_USE_HIP)
+-#if !defined(MAYA_GPU_PORTABLE)
                  if (g_peer[p].mail) two_send_win_mail(M, l, W, T, use_tc, g_peer[p]);
                  else
 -#endif
                  two_send_win(M, l, W, T, use_tc, g_peer[p]);
              }
          }
-@@ -6787,10 +6788,8 @@ void fast_block_launches(Model& M, Work& W, int T, OutMode out_mode) {
+@@ -7703,10 +7704,8 @@ void fast_block_launches(Model& M, Work& W, int T, OutMode out_mode) {
                               g_fhold_d + (size_t) l * c.E, kPartBy, W.y32, g_s);
          } else if (g_two.on)
              for (int p = 0; p < g_n_peer; ++p) {
--#if !defined(MAYA_USE_HIP)
+-#if !defined(MAYA_GPU_PORTABLE)
                  if (g_peer[p].mail) two_take_win_mail(M, W, T, l, p);
                  else
 -#endif
                  two_take_win(M, W, T, l, p);
              }
          // (the experts' combine and the conv after it stay two launches: as one - a thread a channel, walking the
-@@ -11159,8 +11158,8 @@ int main(int argc, char** argv) {
+@@ -12420,8 +12419,8 @@ int main(int argc, char** argv) {
      };
      if (d == 0) {
          W.T_sup = 0;
@@ -309,7 +311,7 @@ index f236edd3..f2680450 100644
              while (W.T_sup < 16384 && W.T_sup < ctx && sup_bytes((size_t) W.T_sup * 2) * 9 <= fr_sup) W.T_sup *= 2;
          }
          // IK2_SUP=N: tokens a layer-major prefill pass (each pass streams every expert not in the cache once)
-@@ -12142,7 +12141,7 @@ int main(int argc, char** argv) {
+@@ -13631,7 +13630,7 @@ int main(int argc, char** argv) {
          g_off_measure = g_off_measure && g_lane;   // (mode A is this PC's plain decoding anyway: measured as everywhere)
          // two GPUs: GPU 1's experts - a token's launches on both devices one by one (2x V100, 2x 12 GB: 78.7 tok/s,
          // against 73.1 as one CUDA graph across them; IK2_TWO_GRAPH=1: the graph, where every copy is a peer one)
@@ -319,10 +321,10 @@ index f236edd3..f2680450 100644
              bool peer_all = true;   // (every GPU beside GPU 0: peer copies, no ring)
              for (int p = 0; p < g_n_peer; ++p) peer_all = peer_all && !g_peer[p].mail && g_peer[p].link.all_peer;
 diff --git a/src/ik2/ik2_off.cu b/src/ik2/ik2_off.cu
-index b69ac7e8..911a7b9f 100644
+index 454a5a7..8bcb592 100644
 --- a/src/ik2/ik2_off.cu
 +++ b/src/ik2/ik2_off.cu
-@@ -184,6 +184,25 @@ __device__ int stage_take(const OffStage& st, int key, uint32_t seq) {
+@@ -201,6 +201,25 @@ __device__ int stage_take(const OffStage& st, int key, uint32_t seq) {
      return s;
  }
  
@@ -348,8 +350,8 @@ index b69ac7e8..911a7b9f 100644
  // off_fetch_plan on another GPU of the split (its share of the misses): only the picks whose block is `mark` (the
  // experts it fetches) found in its staging or copied there; every other pick (its own experts', or null: another
  // GPU's) left as it is.  No heat (GPU 0 counts every pick).  One warp.
-@@ -726,6 +745,11 @@ void off_fetch_plan(const uint8_t** blob, const int* top, int K, int key0, const
-     off_fetch_plan_kernel<<<1, 32, 0, s>>>(blob, top, K, key0, host, hstride, st, fl, cnt, heat);
+@@ -745,6 +764,11 @@ void off_fetch_plan(const uint8_t** blob, const int* top, int K, int key0, const
+     MAYA_LAUNCH(1, 32, s, off_fetch_plan_kernel)(blob, top, K, key0, host, hstride, st, fl, cnt, heat);
  }
  
 +void off_skip(const uint8_t** blob, const int* top, const float* w, float* wt, int K, const uint8_t* held, float thr,
@@ -359,12 +361,12 @@ index b69ac7e8..911a7b9f 100644
 +
  void off_peer_plan(const uint8_t** blob, const int* top, int K, int key0, const uint8_t* host, size_t hstride,
                     OffStage st, OffFetch* fl, OffCount* cnt, const uint8_t* mark, cudaStream_t s) {
-     off_peer_plan_kernel<<<1, 32, 0, s>>>(blob, top, K, key0, host, hstride, st, fl, cnt, mark);
+     MAYA_LAUNCH(1, 32, s, off_peer_plan_kernel)(blob, top, K, key0, host, hstride, st, fl, cnt, mark);
 diff --git a/src/ik2/ik2_off.cuh b/src/ik2/ik2_off.cuh
-index 92e12e10..3a311389 100644
+index f94dd82..efec65a 100644
 --- a/src/ik2/ik2_off.cuh
 +++ b/src/ik2/ik2_off.cuh
-@@ -102,6 +102,11 @@ void off_lane_wait(LaneState* ls, const LaneDone* done, int C, float* y, cudaStr
+@@ -104,6 +104,11 @@ void off_lane_wait(LaneState* ls, const LaneDone* done, int C, float* y, cudaStr
  /// heat (null: not counted): heat[key0 + top[i]] += 1.  One launch of one warp.
  void off_fetch_plan(const uint8_t** blob, const int* top, int K, int key0, const uint8_t* host, size_t hstride,
                      OffStage st, OffFetch* fl, OffCount* cnt, uint32_t* heat, cudaStream_t s);

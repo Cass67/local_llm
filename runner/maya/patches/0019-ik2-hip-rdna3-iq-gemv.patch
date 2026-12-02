@@ -1,6 +1,8 @@
+diff --git a/src/ik2/ik2_kernels.cu b/src/ik2/ik2_kernels.cu
+index f766c30..5f39344 100644
 --- a/src/ik2/ik2_kernels.cu
 +++ b/src/ik2/ik2_kernels.cu
-@@ -2858,14 +2858,14 @@
+@@ -2858,14 +2858,14 @@ __host__ __device__ __forceinline__ float ue4m3(uint8_t x) {   // ggml_ue4m3_to_
  }
  // IQ3_XXS / IQ4_XS tables: ggml's (ik2_iq_tables.h), the device copy read with __ldg, the host copy on the host.
  __host__ __device__ __forceinline__ uint32_t iq3xxs_grid_at(int i) {
@@ -17,7 +19,7 @@
      return ik2_iq::dev::kvalues_iq4nl[i];
  #else
      return ik2_iq::host::kvalues_iq4nl[i];
-@@ -2873,28 +2873,28 @@
+@@ -2873,28 +2873,28 @@ __host__ __device__ __forceinline__ int iq4nl_at(int i) {
  }
  // IQ2_XXS / IQ2_XS / IQ2_S / IQ3_S grids: ggml's tables too (8 values a uint64, IQ3_S's 4 a uint32)
  __host__ __device__ __forceinline__ uint64_t iq2xxs_grid_at(int i) {
@@ -50,7 +52,7 @@
      return __ldg(ik2_iq::dev::iq3s_grid + i);
  #else
      return ik2_iq::host::iq3s_grid[i];
-@@ -2904,7 +2904,7 @@
+@@ -2904,7 +2904,7 @@ __host__ __device__ __forceinline__ uint32_t iq3s_grid_at(int i) {
  // iq1s_grid_gpu (a uint32: the nibbles g + 1, values 0..3 in the low nibbles of its 4 bytes, 4..7 in the high ones),
  // the host iq1s_grid (a uint64: 8 int8) - ggml-common.h gives each side its own, and the tests hold them together.
  __host__ __device__ __forceinline__ int iq1_g(int i, int j) {
@@ -59,7 +61,7 @@
      return (int) ((__ldg(ik2_iq::dev::iq1s_grid_gpu + i) >> (8 * (j & 3) + 4 * (j >> 2))) & 0xFu) - 1;
  #else
      return (int) (int8_t) (ik2_iq::host::iq1s_grid[i] >> (8 * j));
-@@ -2917,7 +2917,7 @@
+@@ -2917,7 +2917,7 @@ __host__ __device__ __forceinline__ float iq1m_d(const uint8_t* sc) {
  }
  // ggml's ksigns_iq2xs[s]: the 7 sign bits plus an 8th that makes the count of set bits even
  __host__ __device__ __forceinline__ uint32_t iq_signs8(uint32_t s7) {
@@ -68,12 +70,12 @@
      return s7 | ((uint32_t) (__popc(s7) & 1) << 7);
  #else
      uint32_t p = s7 ^ (s7 >> 4);   // (the parity by folding: no GNU builtin, no C++20 <bit> - MSVC builds this too)
-@@ -4323,7 +4323,362 @@
+@@ -4428,7 +4428,362 @@ experts_iq_down_kernel(const uint8_t* const* blob, size_t off_down, const uint16
      for (int o = 16; o > 0; o >>= 1) a += __shfl_xor_sync(0xffffffffu, a, o);
      if (lane == 0) y[(size_t) s * C + r] = a;
  }
--#endif   // !MAYA_USE_HIP
-+#elif !defined(MAYA_HIP_WAVE64)
+-#endif   // !MAYA_GPU_PORTABLE
++#elif defined(MAYA_USE_HIP) && !defined(MAYA_HIP_WAVE64)
 +// ---- one token's IQ experts on AMD Wave32 (RDNA 2/3/4, gfx1100): lossless Wave32-native kernels (2.2x-3.1x over the
 +// generic switch on RX 7900 XT).  Gate/up streams F32 x from L1 (zero LDS for x, tiny 1-4 KiB LDS grid table to keep
 +// L1 VMEM dedicated to GDDR6 weight streaming) with 8 or 16 lanes per row (exact divisors of 72/144 sub-blocks, zero
@@ -428,11 +430,11 @@
 +        if (sub == 0) y[(size_t) s * C + r] = a;
 +    }
 +}
-+#endif   // !MAYA_USE_HIP / !MAYA_HIP_WAVE64
++#endif   // !MAYA_GPU_PORTABLE / (MAYA_USE_HIP && !MAYA_HIP_WAVE64)
  
  // ---- grouped: an expert's rows read once for every token that picked it (a verify window's few tokens)
  
-@@ -8665,6 +9020,51 @@
+@@ -8833,6 +9188,51 @@ static bool launch_iq_down(const uint8_t* const* blob, int S, int ty_down, size_
      else launch_iq_down_t<kIQ1_M>(blob, S, off_down, h, C, F, y, s);
      return true;
  }
@@ -483,24 +485,34 @@
 +}
  #endif
  
- template <int WARPS, int ROWS>
-@@ -8672,6 +9072,8 @@
-                          int F, float* y, cudaStream_t s) {
- #if !defined(MAYA_USE_HIP)
+ #ifdef MAYA_USE_SYCL
+@@ -9385,6 +9785,9 @@ void launch_experts_down(const uint8_t* const* blob, int S, int ty_down, size_t
+ #if !defined(MAYA_GPU_PORTABLE)
      if (launch_iq_down(blob, S, ty_down, off_down, h, C, F, y, s)) return;
-+#elif !defined(MAYA_HIP_WAVE64)
+ #elif defined(MAYA_USE_HIP)   // (AMD's own kernels; an Intel build takes the ones below)
++#if !defined(MAYA_HIP_WAVE64)
 +    if (launch_rdna_iq_down(blob, S, ty_down, off_down, h, C, F, y, s)) return;
++#endif
+     if (rq_down(blob, nullptr, nullptr, S, ty_down, off_down, h, C, F, y, s)) return;
  #endif
-     const dim3 g((unsigned) ((C + WARPS * ROWS - 1) / (WARPS * ROWS)), (unsigned) S);
-     (sub32_kern(ty_down) ? experts_down_kernel<WARPS, ROWS, true> : experts_down_kernel<WARPS, ROWS, false>)
-@@ -8765,6 +9167,10 @@
- #if !defined(MAYA_USE_HIP)
+ #ifdef MAYA_USE_SYCL
+@@ -9511,6 +9914,11 @@ void launch_experts_gate_up_swiglu(const uint8_t* const* blob, const int* tok, i
      if (launch_iq_gu(blob, tok, S, ty_gate, ty_up, eb0, x, C, F, sg, su, gcap, ucap, h, orow, h_ld > 0 ? h_ld : F, s))
          return;
-+#elif !defined(MAYA_HIP_WAVE64)
+ #elif defined(MAYA_USE_HIP)   // (AMD's own kernels; an Intel build takes the ones below)
++#if !defined(MAYA_HIP_WAVE64)
 +    if (launch_rdna_iq_gu(blob, tok, S, ty_gate, ty_up, eb0, x, C, F, sg, su, gcap, ucap, h, orow,
 +                          h_ld > 0 ? h_ld : F, s))
 +        return;
++#endif
+     if (rq_gu(blob, nullptr, tok, nullptr, orow, S, ty_gate, ty_up, eb0, x, C, F, sg, su, gcap, ucap, h,
+               h_ld > 0 ? h_ld : F, s))
+         return;
+@@ -9547,6 +9955,7 @@ void launch_experts_gate_up_swiglu(const uint8_t* const* blob, const int* tok, i
+         });
+         return;
+     }
++
  #endif
      const dim3 g((unsigned) ((F + WARPS * ROWS - 1) / (WARPS * ROWS)), (unsigned) S);
-     (sub32_kern(ty_gate, ty_up) ? experts_gate_up_swiglu_kernel<WARPS, ROWS, true>
+     IK2_LAUNCH_SUB32(g, WARPS * 32, xp_floats(C) * 4, s, sub32_kern(ty_gate, ty_up), experts_gate_up_swiglu_kernel<WARPS, ROWS)(

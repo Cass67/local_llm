@@ -1,6 +1,8 @@
+diff --git a/src/ik2/ik2_main.cu b/src/ik2/ik2_main.cu
+index 42ccc89..b57af40 100644
 --- a/src/ik2/ik2_main.cu
 +++ b/src/ik2/ik2_main.cu
-@@ -5396,9 +5396,8 @@
+@@ -5854,9 +5854,8 @@ void lend_init(Model& M) {
      if (getenv("IK2_LEND") && !std::atoi(getenv("IK2_LEND"))) return;
      if (getenv("IK2_LEND_ROOM")) kLendRoom = std::max(kLendGuard + 8, std::atoi(getenv("IK2_LEND_ROOM")));
      if (!g_off || g_kv_swing >= 0) return;
@@ -12,7 +14,7 @@
      const size_t KD = (size_t) c.KV * c.D;
      for (const auto& Vi : M.V) {
          if (Vi.kv_host) return;
-@@ -5488,7 +5487,7 @@
+@@ -5946,7 +5945,7 @@ void lend_back(Model& M, int p) {
  // the experts outside the tier, the most picked a byte first - placed now, copied a batch at a time from here on
  // (after the prompt, so its time stays as it was)
  void lend_grow(Model& M, int end) {
@@ -21,10 +23,10 @@
      const Config& c = M.c;
      const int64_t target = (int64_t) end + kLendRoom;
      lend_back(M, (int) std::min<int64_t>(target, 1 << 30));
-@@ -5508,8 +5507,9 @@
-     }
-     std::vector<int> cand;
-     for (int key = 0; key < c.n_layer * c.E; ++key)
+@@ -5969,8 +5968,9 @@ void lend_grow(Model& M, int end) {
+ #ifdef MAYA_USE_SYCL
+         if (!(g_wl.on && g_wl.placed[key]))   // (in a work buffer's rows already)
+ #endif
 -        if (EC.loc[key] < 0 && !g_lend.placed[key] && !(g_offs.keep && g_offs.keep_loc[(size_t) key] >= 0))
 -            cand.push_back(key);   // (not the recent experts' kept ones: in VRAM as the prompt left them)
 +        if (EC.loc[key] < 0 && !g_lend.placed[key] && !(g_offs.keep && g_offs.keep_loc[(size_t) key] >= 0)
@@ -33,7 +35,7 @@
      if (g_tier_rank.size() == (size_t) c.n_layer * c.E)   // (the tier's whole-layer order: the next in it first)
          std::stable_sort(cand.begin(), cand.end(), [&](int a, int b) { return g_tier_rank[a] < g_tier_rank[b]; });
      else
-@@ -8670,6 +8670,7 @@
+@@ -9880,6 +9880,7 @@ void forward_prefill_sup(Model& M, const int* tok, int T, int pos0, int sub_chun
      const int C = c.C;
      lend_check(M, pos0 + T);
      wl_back(M);
@@ -41,7 +43,7 @@
      use_dev(M.L[0].dev);
      off_keep_sync(c.E);
      Work& W = dev_work(g_cur);
-@@ -10313,10 +10314,8 @@
+@@ -11559,10 +11560,8 @@ int main(int argc, char** argv) {
          // and a half-GiB tier of experts (the offload layout, below), and only where the RAM holds the rows beside its
          // experts; where the offload path does not run, where the cache does not fit beside every expert.  The rows
          // in RAM are pinned: never more than the RAM has free.
@@ -54,7 +56,7 @@
              const size_t eb = g_kv_fp8 ? 1 : 2, vis_b = (size_t) ctx * c.KV * c.D * eb * 2;
              size_t slide_b = 0;
              int n_full = 0;
-@@ -11575,7 +11574,8 @@
+@@ -12957,7 +12956,8 @@ int main(int argc, char** argv) {
              const char* lane_def = "auto";
  #endif
              const bool meas = g_off_measure && g_off_draft && !g_two.want && !g_kv_streaming;
@@ -64,17 +66,17 @@
                                     : le && *le ? le : lane_def;
              want = 0;
              if (c.n_pass > 1 && lw != "0" && lane_formats(M)) {
-@@ -12127,8 +12127,7 @@
+@@ -13616,8 +13616,7 @@ int main(int argc, char** argv) {
          const char* le = getenv("IK2_LANE");
          // (two GPUs: mode A - GPU 1's rows are the resident kernels', so GPU 0's must be too)
          // (KV streaming: mode A too - the lane is not combined with the streamed visits' copies)
 -        if (g_kv_streaming && le && *le && std::string(le) != "0")
 -            std::printf("NOTE IK2_LANE=%s not taken: the CPU lane is off while the KV cache streams (mode A)\n", le);
 +        const bool lane_asked = le && *le && std::string(le) != "0";
- #ifdef MAYA_USE_HIP
+ #ifdef MAYA_GPU_PORTABLE
          // (AMD: mode A by default - the resident path's scalar expert kernels, the same answers as every expert in
          //  VRAM; lane parity's ik2_exact.h sums are other bits there, so only by hand: IK2_LANE=1 / auto)
-@@ -12140,7 +12139,7 @@
+@@ -13629,7 +13628,7 @@ int main(int argc, char** argv) {
          g_off_measure = g_off_measure && g_off_draft && !g_two.want && !g_kv_streaming;
          // (split_unpin_plan's layout: mode A - the CPU lane reads the RAM experts, set before the split's rest is
          //  pinned)
