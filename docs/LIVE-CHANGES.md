@@ -10,18 +10,18 @@ before -> after as that change's gain. The figures do not chain into one number.
 ## Live now
 
 **Model (2026-12-02, degraded 3-card host):** `maya-ik2-small` (Inkling-2-Small IQ2_XXS-mix, `maya-ik2`) profile
-`default` on cluster `0663b08f`, port 8088 (and router `:3200`), ctx **524288 (512K, `--kv-streaming on`)**, **3x** RX 7900 XT (05:00.0, a3:00.0,
+`default` on cluster `0663b08f`, port 8088 (and router `:3200`), ctx **262144 (256K, resident FP8 KV + `IK2_LEND`)**, **3x** RX 7900 XT (05:00.0, a3:00.0,
 a6:00.0; `maya_gpus: [1, 2, 0]`). Slot1 + Slot2 (CPU1 ports 1/2) dead, Sabrent (`/mnt/hfcache`, `/mnt/spare`) out of
 the box, so DS4 Q4 huihui cannot load (its pack reads `dspark.bin` and `wo_b-huihui-official.bin` from `/mnt/hfcache`)
 and every HF-cache model is unavailable. `maya-glm53-flash-q4xl-huihui` (`3card`), `maya-glm53-xs`,
 `maya-dsv41-q4xl-huihui`, and `maya-hy4-flash-q4km` are configured but stopped.
 
-**Inkling-2-Small args/env:** `--model /mnt/models/Inkling-2-Small/Inkling-2-Small-IQ2_XXS-mix-00001-of-00004.gguf --max-context 524288 --gpus 3 --drafting off --kv-streaming on`; vision: CPU `maya-vision` (`inkling2v_patch.py`) + `/mnt/models/Inkling-2-Small/mmproj-Inkling-2-Small-F16.gguf` (no `"model"` key in `vision` config);
+**Inkling-2-Small args/env:** `--model /mnt/models/Inkling-2-Small/Inkling-2-Small-IQ2_XXS-mix-00001-of-00004.gguf --max-context 262144 --gpus 3 --drafting off`; vision: CPU `maya-vision` (`inkling2v_patch.py`) + `/mnt/models/Inkling-2-Small/mmproj-Inkling-2-Small-F16.gguf` (no `"model"` key in `vision` config);
 env `IK2_KV=fp8`, `IK2_WARM=/opt/maya/src/data/expert-profile-ik2small.bin`,
 `IK2_HOT_FILE=/mnt/models/Inkling-2-Small/maya-ik2/expert-hot.bin`,
 `IK2_LT_STORE=/mnt/models/Inkling-2-Small/maya-ik2/lt-picks.txt`, `IK2_UNSUPPORTED=1`,
 `IK2_ROOM_MB=768`, `IK2_ROOM1_MB=512`, `IK2_ATTN_RDNA=1`, `IK2_PFX=1`, `IK2_PEER_DIRECT_SIGNAL=1`, `IK2_AHEAD=8`;
-temp 1.0 / top_p 0.95, effort high. 7 of 8 full-attention FP8 KV visits stream from pinned host RAM (`8.00 GiB`), leaving 1 visit (`1.00 GiB`) + `0.06 GiB` ring + 40 sliding layers in GPU 0 VRAM and expanding GPU 0's expert tier to `1,187` slots (`8.6 GiB`; `~46 GiB` across 3 cards); live 512K `:8088` smoke **16.5 tok/s** (`60.69 ms/tok`), 0 ms KFD evictions, VRAM `19.80 / 19.95 / 19.95 GiB` × 3.
+temp 1.0 / top_p 0.95, effort high. All 8 full-attention FP8 KV visits stay resident in GPU 0 VRAM (`~4.55 GiB`) with `IK2_LEND` lending unused KV tail to hot experts (eliminating PCIe KV streaming at deep context); VRAM `19.78 / 19.93 / 19.93 GiB` × 3, `0 ms` KFD evictions.
 
 **GLM-5.3 args:** `--glm-pack /mnt/models/maya-glm53/Maya-XS/pack --expert-cache auto --prefill 4096 --kv-streaming on --kv-resident 32768`;
 env `MAYA_GLM_RESERVE_MB=512`, `MAYA_GLM_RAM_HEADROOM_GB=16`, `MAYA_GLM_PREFILL_SUB=1024`, `MAYA_GLM_PREFILL_MB=4096`,
@@ -79,6 +79,14 @@ DS4 (stopped) prefill ~375 tok/s at 40K warm, ~525 -> ~440 tok/s per chunk acros
 backed by 13.9 GB of pinned RAM. Indexer keys remain in VRAM. The GPU expert pools total 55.5 GiB.
 
 ## Log
+
+### 2026-12-02 Live `maya-ik2-small` switched back to `256K` (`262144`) resident KV (removed `--kv-streaming on`)
+
+- What: updated `maya-ik2-small` `default` profile in `configs/profiles.json`, `configs/accepted/maya-ik2-small.json`, and remote `~/.local/share/local_llm/profiles.json` (backup: `profiles.json.bak-20261202-512k`) from `--max-context 524288 --kv-streaming on` to `--max-context 262144` (resident FP8 KV in GPU 0 VRAM + `IK2_LEND`), and restarted cluster `0663b08f` on `v1.1.91-ik2` (`2fa75515`).
+- Why: at 93K live context depth (`92,880` tokens, `92.1%` expert cache hit), `--kv-streaming on` streamed `7/8` full-attention visits (`~1.30 GiB/tok`) over GPU 0's PCIe Gen3 x16 link (`11.2 GB/s`), capping decode at `6.8 tok/s` (`~116 ms/tok` KV transfer overhead).
+- Effect: cluster `0663b08f` verified healthy on `:8088` (`status: loaded`, `context_length: 262144`, `input_modalities: ["text", "image", "video"]`, `RestartCount=0`, VRAM `19.78 / 19.93 / 19.93 GiB`, `0 ms` KFD eviction delta) and `:3200` (`'OK'`).
+- Rollback: `cp ~/.local/share/local_llm/profiles.json.bak-20261202-512k ~/.local/share/local_llm/profiles.json` + restart cluster `0663b08f`.
+- Commit: updated in same commit.
 
 ### 2026-12-02 Maya v1.1.91 (`ecda34a8`) + rebased `0018`–`0021` live on `maya-ik2-small`
 

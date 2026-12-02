@@ -3,10 +3,10 @@
   "alias": "maya-ik2-small",
   "model_name": "Inkling-2-Small IQ2_XXS-mix (Maya maya-ik2)",
   "profile": "default",
-  "context": 524288,
+  "context": 262144,
   "reasoning": true,
   "config": {
     "backend": "maya",
-    "ctx": 524288
+    "ctx": 262144
   }
 }

@@ -3668,7 +3668,7 @@
    "profiles": {
     "default": {
      "backend": "maya",
-     "context": 524288,
+     "context": 262144,
      "visible_devices": "0,1,2",
      "load_timeout_s": 600,
      "served_model_name": "maya-ik2-small",
@@ -3681,13 +3681,11 @@
       "--model",
       "/mnt/models/Inkling-2-Small/Inkling-2-Small-IQ2_XXS-mix-00001-of-00004.gguf",
       "--max-context",
-      "524288",
+      "262144",
       "--gpus",
       "3",
       "--drafting",
-      "off",
-      "--kv-streaming",
-      "on"
+      "off"
      ],
      "maya_env": {
       "IK2_KV": "fp8",
