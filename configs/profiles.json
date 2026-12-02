@@ -3177,6 +3177,69 @@
       "MAYA_DS4_AHEAD_RAM": "1",
       "MAYA_DS4_LANE_PF": "2"
      }
+    },
+    "3card": {
+     "backend": "maya",
+     "context": 524288,
+     "visible_devices": "0,1,2",
+     "load_timeout_s": 900,
+     "served_model_name": "maya-dsv41-q4xl-huihui",
+     "maya_gpus": [
+      1,
+      2,
+      0
+     ],
+     "maya_args": [
+      "--pack",
+      "/mnt/models/unsloth-dsv41/UD-Q4_K_XL/maya-ds4",
+      "--tp",
+      "2",
+      "--reserve-mib",
+      "512",
+      "--vision",
+      "on",
+      "--dspark",
+      "on",
+      "--mmap-experts",
+      "off",
+      "--experts",
+      "6",
+      "--prefill-chunk",
+      "16384"
+     ],
+     "maya_server": {
+      "reasoning_effort": "high",
+      "shared": {
+       "max_tokens": 32768
+      }
+     },
+     "temperature": 1.0,
+     "top_p": 1.0,
+     "maya_env": {
+      "MAYA_DS4_SLOT_KEEP": "1",
+      "MAYA_DS4_Q8_BATCH": "1",
+      "MAYA_DS4_EXPERT_MMQ": "1",
+      "DS4_ENGRAM_RAM": "1",
+      "DS4_REQUIRE_ALL_RAM": "1",
+      "MAYA_DS4_DRAFT_DEV": "0,1,0",
+      "MAYA_DS4_TP_GGUF_UNEVEN": "1",
+      "DS4_FLOW_TP": "1",
+      "MAYA_DS4_HC_FUSE": "2",
+      "MAYA_DS4_ROUTE_FUSE": "2",
+      "MAYA_DS4_DECODE_TRIM": "15",
+      "MAYA_DS4_AR2_DECODE": "1",
+      "MAYA_DS4_DRAFT_VRAM": "32,32,32",
+      "MAYA_DS4_ROUTER_BF16": "1",
+      "MAYA_DS4_ROUTER_CHECK": "1",
+      "MAYA_DS4_FLOW_AR_DMA": "1",
+      "DS4_INDEX_TC": "1",
+      "MAYA_DS4_TP_BORROW": "1",
+      "DS4_TP_SHARES": "off",
+      "MAYA_DS4_YOCO_TP": "1",
+      "MAYA_DS4_RAM_SKIP_W": "0.16",
+      "MAYA_DS4_AHEAD_RAM": "1",
+      "MAYA_DS4_LANE_PF": "2"
+     }
     }
    }
   },
@@ -3423,6 +3486,51 @@
      "top_p": 0.95,
      "mmproj": "/mnt/hfcache/maya/vision/mmproj-GLM-5.3-Flash-F16.gguf",
      "maya_vision_model": "/mnt/hfcache/maya/vision/GLM-5.3-Flash-vocab.gguf"
+    },
+    "3card": {
+     "backend": "maya",
+     "context": 524288,
+     "visible_devices": "0,1,2",
+     "load_timeout_s": 900,
+     "served_model_name": "maya-glm53-flash-q4xl-huihui",
+     "maya_gpus": [
+      0,
+      1,
+      2
+     ],
+     "maya_args": [
+      "--glm-pack",
+      "/mnt/models/huihui-glm53-flash/UD-Q4_K_XL/pack",
+      "--expert-cache",
+      "auto",
+      "--prefill",
+      "auto",
+      "--kv-streaming",
+      "on",
+      "--expert-profile",
+      "/opt/maya/src/data/expert-profile-glm.bin"
+     ],
+     "maya_env": {
+      "MAYA_GLM_RESERVE_MB": "512",
+      "MAYA_GLM_RAM_HEADROOM_GB": "16",
+      "MAYA_GLM_PREFILL_SUB": "1024",
+      "MAYA_GLM_PREFILL_MB": "4096",
+      "MAYA_GLM_PREFILL_ATTN": "wmma2",
+      "MAYA_GLM_SLOT_KEEP": "1",
+      "MAYA_GLM_RAM_RESIDENT": "1",
+      "MAYA_GLM_CPU_LANE": "20",
+      "MAYA_GLM_ROW_HALVES": "1",
+      "MAYA_GLM_PREFILL_MIN_CHUNKS": "4",
+      "MAYA_GLM_SPLIT": "16,31"
+     },
+     "maya_server": {
+      "reasoning_effort": "high",
+      "shared": {
+       "max_tokens": 32768
+      }
+     },
+     "temperature": 1.0,
+     "top_p": 0.95
     }
    }
   },
@@ -3501,6 +3609,98 @@
       "MAYA_GLM_SPLIT_LOG": "1",
       "MAYA_GLM_SAME_ANSWERS": "0",
       "MAYA_GLM_ROW_HALVES": "1"
+     },
+     "maya_server": {
+      "reasoning_effort": "high",
+      "shared": {
+       "max_tokens": 32768
+      }
+     },
+     "temperature": 1.0,
+     "top_p": 0.95
+    },
+    "3card": {
+     "backend": "maya",
+     "context": 262144,
+     "visible_devices": "0,1,2",
+     "load_timeout_s": 1800,
+     "served_model_name": "maya-glm53-xs",
+     "maya_gpus": [
+      0,
+      1,
+      2
+     ],
+     "maya_args": [
+      "--glm-pack",
+      "/mnt/models/maya-glm53/Maya-XS/pack",
+      "--expert-cache",
+      "auto",
+      "--prefill",
+      "4096",
+      "--kv-streaming",
+      "on",
+      "--kv-resident",
+      "32768"
+     ],
+     "maya_env": {
+      "MAYA_GLM_RESERVE_MB": "512",
+      "MAYA_GLM_RAM_HEADROOM_GB": "16",
+      "MAYA_GLM_PREFILL_SUB": "1024",
+      "MAYA_GLM_PREFILL_MB": "4096",
+      "MAYA_GLM_SPLIT_CARDS": "19.89:800,19.89:800,19.89:800",
+      "MAYA_GLM_SPLIT_LOG": "1",
+      "MAYA_GLM_SAME_ANSWERS": "0",
+      "MAYA_GLM_ROW_HALVES": "1"
+     },
+     "maya_server": {
+      "reasoning_effort": "high",
+      "shared": {
+       "max_tokens": 32768
+      }
+     },
+     "temperature": 1.0,
+     "top_p": 0.95
+    }
+   }
+  },
+  "maya-ik2-small": {
+   "default": "default",
+   "profiles": {
+    "default": {
+     "backend": "maya",
+     "context": 524288,
+     "visible_devices": "0,1,2",
+     "load_timeout_s": 600,
+     "served_model_name": "maya-ik2-small",
+     "maya_gpus": [
+      1,
+      2,
+      0
+     ],
+     "maya_args": [
+      "--model",
+      "/mnt/models/Inkling-2-Small/Inkling-2-Small-IQ2_XXS-mix-00001-of-00004.gguf",
+      "--max-context",
+      "524288",
+      "--gpus",
+      "3",
+      "--drafting",
+      "off",
+      "--kv-streaming",
+      "on"
+     ],
+     "maya_env": {
+      "IK2_KV": "fp8",
+      "IK2_WARM": "/opt/maya/src/data/expert-profile-ik2small.bin",
+      "IK2_HOT_FILE": "/mnt/models/Inkling-2-Small/maya-ik2/expert-hot.bin",
+      "IK2_LT_STORE": "/mnt/models/Inkling-2-Small/maya-ik2/lt-picks.txt",
+      "IK2_UNSUPPORTED": "1",
+      "IK2_ROOM_MB": "768",
+      "IK2_ROOM1_MB": "512",
+      "IK2_ATTN_RDNA": "1",
+      "IK2_PFX": "1",
+      "IK2_PEER_DIRECT_SIGNAL": "1",
+      "IK2_AHEAD": "8"
      },
      "maya_server": {
       "reasoning_effort": "high",

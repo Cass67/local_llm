@@ -13,6 +13,10 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+RUNNER_SECCOMP = json.dumps(
+    json.loads((Path(__file__).with_name("seccomp-runner.json")).read_text())
+)
+
 
 @dataclass(frozen=True)
 class DockerRunnerConfig:
@@ -651,6 +655,10 @@ def build_runner_container_spec(  # noqa: C901
             binds.append(f"{MAYA_SPILL_DIR}:{MAYA_SPILL_DIR}:ro")
             pack = maya_args[maya_args.index("--pack") + 1]
             binds.append(f"{pack}:{pack}:rw")
+        elif "--model" in maya_args:
+            # Inkling 2 (maya-ik2): its maya-ik2/ folder beside the GGUF, writable (what it learns)
+            ik2_dir = str(Path(maya_args[maya_args.index("--model") + 1]).parent / "maya-ik2")
+            binds.append(f"{ik2_dir}:{ik2_dir}:rw")
         # Maya's switches are env vars (MAYA_GLM_*: server.py maps them to STRATA_GLM_*)
         environment.update({str(k): str(v) for k, v in (cfg.get("maya_env") or {}).items()})
 
@@ -757,6 +765,9 @@ class DockerRunner:
             # Docker's seccomp profile blocks mbind without SYS_NICE: Maya DS4's per-node CPU-lane
             # copies then land wherever first touch puts them and each socket reads half remote.
             "CapAdd": ["SYS_NICE"],
+            # ... and has no rule for move_pages at all: maya-hy4's placer got EPERM and ~96% of its
+            # CPU-lane expert pages stayed on node 0. Docker's default + move_pages (SYS_NICE).
+            "SecurityOpt": [f"seccomp={RUNNER_SECCOMP}"],
             # Runners die on their own: the qwen4exp HIP backend takes a GPU page fault
             # ("Memory access fault by GPU node-N") every few hours at deep context and
             # exits 139, and nothing was bringing it back — one such fault cost an hour of

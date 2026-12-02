@@ -1,0 +1,12 @@
+{
+  "family": "maya-ik2-small",
+  "alias": "maya-ik2-small",
+  "model_name": "Inkling-2-Small IQ2_XXS-mix (Maya maya-ik2)",
+  "profile": "default",
+  "context": 524288,
+  "reasoning": true,
+  "config": {
+    "backend": "maya",
+    "ctx": 524288
+  }
+}

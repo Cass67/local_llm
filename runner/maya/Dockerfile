@@ -12,9 +12,11 @@
 FROM ubuntu:24.04
 
 ARG MAYA_REPO=https://github.com/mw00/project-maya.git
+# v1.1.89: Inkling 2 Small/Mini on maya-ik2 (VRAM trim 392dd473 + v1.1.88/89 fixes; 0018 unlocks 3-GPU HIP mailbox,
+# parallel/super-chunk prefill, and split CPU lane on RX 7900 XT).
 # v1.1.78 (full GLM-5.3 FFN-width fix upstream as 3f63499 = our 0016/PR #1191; GLM CPU-lane pinning default on 2-socket hosts;
 # #1182 shard mappings dropped after load). v1.1.75: GLM same-answers default - we set MAYA_GLM_SAME_ANSWERS=0.
-ARG MAYA_REF=1016876a387e332fc5bf8bb82030fca7dc2821b2
+ARG MAYA_REF=c9f5560142fca4cc6d97acf1a44bd89cd0727d3b
 ARG ROCM_TARBALL=https://rocm.nightlies.amd.com/tarball-multi-arch/therock-dist-linux-gfx110X-all-10.0.0a20260730.tar.gz
 # the ggml maya.py's setup pins (third_party/llama.cpp)
 ARG LLAMA_CPP_COMMIT=3cf03257f219afbe7334045ff7c6a06ac68c627d
@@ -49,13 +51,22 @@ RUN set -e; git init -q /opt/maya/src/third_party/llama.cpp; cd /opt/maya/src/th
 # 0016 (glm-dsa Ly.ff/ffd/f0) dropped at v1.1.78: upstream as 3f63499 (#1200, our PR #1191).
 # 0017: MAYA_GLM_ROW_HALVES on HIP - the 7900 XT reports no CanUseHostPointerForRegisteredMem, yet maps registered
 # memory at the host address; numa_pinned now checks that mapping instead of refusing. +3% GLM-5.3 decode on the T7910.
+# 0018: maya-ik2 HIP multi-GPU perf - coherent host-mapped mailbox (IK2_PEER_DIRECT_SIGNAL=1), parallel + super-chunk
+# prefill (IK2_PFX=1, W.T_sup=4096 on 20 GiB cards, RDNA MoE prompt guard), split CPU lane opt-in, and IK2_SKIP (off by default).
+# 0019: maya-ik2 Wave32-native RDNA 3 (gfx1100) IQ expert GEMV kernels (IQ2_XXS/IQ2_XS/IQ3_XXS gate+up; IQ1_S/IQ1_M/IQ2_XXS/
+# IQ2_XS/IQ3_XXS down using LDS grid tables + v_dot2_f32_f16) + __HIP_DEVICE_COMPILE__ fix on IQ grid/__popc helpers; 2.0-3.1x
+# kernel speedup, -5.4 ms/tok on 3x RX 7900 XT (lossless, IK2_IQ_FAST=0 disables).
+# 0020: maya-ik2 single-stream peer look-ahead on T.s (HIP coherent host-mapped g_ahead.top broadcast, default IK2_PEER_AHEAD_CAP=2)
+# + GPU 0 look-ahead grid cap (default IK2_AHEAD_BLOCKS=24) to avoid CU starvation on RDNA 3; deadlock-free, bit-identical (+2.2% on 3x 7900 XT).
+# 0021: maya-ik2 multi-GPU KV lending (IK2_LEND lends GPU 0's unused KV tail to GPU 0's own uncached misses; +526 experts at 256K, +5.6%)
+# + multi-GPU --kv-streaming unlock (enables 512K-1M ctx on 3x 20 GiB cards by streaming 7/8 full-attention visits from host RAM).
 # 0015 (maya-hy4 on HIP) dropped at v1.1.70: upstream since v1.1.68 (device code, CMake HIP target).
 # The ds4 NUMA (MPOL_LOCAL, needs CapAdd SYS_NICE - runtime.py) and down-act-copy patches landed in v1.1.36 (#562, #561);
 # --experts N (old 0006) in v1.1.41 (#564), DS4_IQ1S_ROWS + the HIP wall_clock64 pull clock (old 0007) in v1.1.41 (#563).
 COPY patches /opt/maya/patches
 RUN cd /opt/maya/src && for p in /opt/maya/patches/*.patch; do git apply "$p"; done
 
-# maya.py's build_engine for HIP (one architecture, no tests): GLM's engine, Hy4-flash's (maya-hy4) and
+# maya.py's build_engine for HIP (one architecture, no tests): GLM's engine, Hy4-flash's (maya-hy4), Inkling 2's (maya-ik2) and
 # DeepSeek-V4.1-Flash's (maya-ds4;
 # v1.1.23 at least - v1.1.22's stops past 32K tokens on AMD)
 RUN set -e; cd /opt/maya/src; root=/opt/rocm; \
@@ -67,8 +78,8 @@ RUN set -e; cd /opt/maya/src; root=/opt/rocm; \
       -DCMAKE_HIP_COMPILER="$root/llvm/bin/clang++" -DCMAKE_PREFIX_PATH="$root" \
       -DMAYA_GGML_DIR=/opt/maya/src/third_party/llama.cpp \
       "-DCMAKE_HIP_FLAGS=--rocm-path=$root --rocm-device-lib-path=$root/lib/llvm/amdgcn/bitcode"; \
-    cmake --build build-hip --target maya maya-ds4 maya-mm3 maya-hy4 ds4_index_score_tc -j"$BUILD_JOBS"; \
-    mkdir -p engine && cp build-hip/maya build-hip/maya-ds4 build-hip/maya-mm3 build-hip/maya-hy4 build-hip/ds4_index_score_tc engine/ && rm -rf build-hip
+    cmake --build build-hip --target maya maya-ds4 maya-mm3 maya-hy4 maya-ik2 ds4_index_score_tc -j"$BUILD_JOBS"; \
+    mkdir -p engine && cp build-hip/maya build-hip/maya-ds4 build-hip/maya-mm3 build-hip/maya-hy4 build-hip/maya-ik2 build-hip/ds4_index_score_tc engine/ && rm -rf build-hip
 
 # The GLM CPU image encoder (docs/AMD_MAYA.md): llama.cpp mtmd. DeepSeek uses its native GPU tower.
 # with Maya's GLM-5.3-Flash patch, CPU only, static. Patched after the engine build so the engine's MMQ sources stay

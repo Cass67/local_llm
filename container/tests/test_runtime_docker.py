@@ -41,6 +41,13 @@ def test_runner_launch_resolves_model_path_from_hf_cache(tmp_path):
     assert create_payload["HostConfig"]["NetworkMode"] == "host"
     assert create_payload["HostConfig"]["ShmSize"] == 1024 * 1024 * 1024
     assert create_payload["HostConfig"]["Binds"] == [f"{host_models}:/models:rw"]
+    (opt,) = create_payload["HostConfig"]["SecurityOpt"]
+    profile = json.loads(opt.removeprefix("seccomp="))
+    assert profile["defaultAction"] == "SCMP_ACT_ERRNO"
+    assert any(
+        "move_pages" in s["names"] and s["includes"] == {"caps": ["CAP_SYS_NICE"]}
+        for s in profile["syscalls"]
+    )
 
 
 def test_runner_is_running_reads_docker_state(tmp_path):

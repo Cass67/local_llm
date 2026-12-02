@@ -5,7 +5,8 @@
         [--vision-mmproj GGUF --vision-model GGUF] -- <engine args>
 
 The engine args are the profile's `maya_args` (--glm-pack, --expert-profile, --max-context, ...);
-DeepSeek-V4.1-Flash's (--pack <model>/maya-ds4, --tp, --dspark, ...) run its own engine, maya-ds4.
+DeepSeek-V4.1-Flash's (--pack <model>/maya-ds4, --tp, --dspark, ...) run its own engine, maya-ds4;
+Inkling 2's (--model <first GGUF shard>, ...) run maya-ik2.
 The GPUs are --gpus (the profile's `maya_gpus`: the split's ORDER matters, the x4 card first), else
 HIP_VISIBLE_DEVICES as mgmt sets it from the cluster. server.py hands the list on to the engine.
 --vision-mmproj/--vision-model (the profile's mmproj + maya_vision_model) turn images on through the
@@ -35,12 +36,20 @@ a = ap.parse_args()
 args = a.engine_args[1:] if a.engine_args[:1] == ["--"] else a.engine_args
 if bool(a.vision_mmproj) != bool(a.vision_model):
     sys.exit("maya-runner: images need both --vision-mmproj and --vision-model")
-pack_flag = next((f for f in ("--glm-pack", "--pack") if f in args), None)
+pack_flag = next((f for f in ("--glm-pack", "--pack", "--model") if f in args), None)
 if pack_flag is None:
-    sys.exit("maya-runner: the engine args need --glm-pack <dir> (GLM) or --pack <dir> (DeepSeek)")
+    sys.exit(
+        "maya-runner: the engine args need --glm-pack <dir> (GLM), --pack <dir> (DeepSeek)"
+        " or --model <gguf> (Inkling 2)"
+    )
+# maya-ik2 (Inkling 2) reads its first GGUF shard in place; the maya-ik2/ folder beside it
+# holds the tokenizer
+ik2 = pack_flag == "--model"
 deepseek = pack_flag == "--pack"
 # maya-mm3 (MiniMax-M3.1-Flash) and maya-hy4 (Hy4-flash, text only) take --pack too: mm3/hy4.txt
 pack_dir = Path(args[args.index(pack_flag) + 1])
+if ik2:
+    pack_dir = pack_dir.parent / "maya-ik2"
 minimax = deepseek and (pack_dir / "mm3.txt").is_file()
 hy4 = deepseek and (pack_dir / "hy4.txt").is_file()
 # DeepSeek uses its native tower; preserve an explicit opt-out.
@@ -76,13 +85,23 @@ env = {}
 # the engine accepts a table only for its own hipBLASLt; others fall back to plain hipBLAS
 # (GLM's; maya-ds4 measures its own picks into the pack's lt-picks.txt)
 table = SRC / f"tools/hip/gfx1100-glm-hipblaslt-{hipblaslt_version()}.txt"
-if table.is_file() and not deepseek:
+if table.is_file() and not deepseek and not ik2:
     env["MAYA_HIPBLASLT_TUNING"] = str(table)
 cfg = {
     "exe": str(
         SRC
         / "engine"
-        / ("maya-mm3" if minimax else "maya-hy4" if hy4 else "maya-ds4" if deepseek else "maya")
+        / (
+            "maya-ik2"
+            if ik2
+            else "maya-mm3"
+            if minimax
+            else "maya-hy4"
+            if hy4
+            else "maya-ds4"
+            if deepseek
+            else "maya"
+        )
     ),
     "cwd": str(SRC),
     "tokenizer": str(pack_dir / "tokenizer"),

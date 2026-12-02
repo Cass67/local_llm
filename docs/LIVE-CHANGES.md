@@ -9,20 +9,34 @@ before -> after as that change's gain. The figures do not chain into one number.
 
 ## Live now
 
-**Model:** `maya-glm53-xs` (full GLM-5.3 744B, Maya-XS, upstream glm-dsa on engine `maya`, args/env below) on
-cluster `0663b08f`, port 8088, ctx 262144, 4x RX 7900 XT, Dell T7910 (2x E5-2699 v4, 1 TB RAM). DS4
-(`maya-dsv41-q4xl-huihui`, the usual default) and Hy4 (`maya-hy4-flash-q4km`) are configured but stopped.
+**Model (2026-12-02, degraded 3-card host):** `maya-ik2-small` (Inkling-2-Small IQ2_XXS-mix, `maya-ik2`) profile
+`default` on cluster `0663b08f`, port 8088 (and router `:3200`), ctx **524288 (512K, `--kv-streaming on`)**, **3x** RX 7900 XT (05:00.0, a3:00.0,
+a6:00.0; `maya_gpus: [1, 2, 0]`). Slot1 + Slot2 (CPU1 ports 1/2) dead, Sabrent (`/mnt/hfcache`, `/mnt/spare`) out of
+the box, so DS4 Q4 huihui cannot load (its pack reads `dspark.bin` and `wo_b-huihui-official.bin` from `/mnt/hfcache`)
+and every HF-cache model is unavailable. `maya-glm53-flash-q4xl-huihui` (`3card`), `maya-glm53-xs`,
+`maya-dsv41-q4xl-huihui`, and `maya-hy4-flash-q4km` are configured but stopped.
+
+**Inkling-2-Small args/env:** `--model /mnt/models/Inkling-2-Small/Inkling-2-Small-IQ2_XXS-mix-00001-of-00004.gguf --max-context 524288 --gpus 3 --drafting off --kv-streaming on`;
+env `IK2_KV=fp8`, `IK2_WARM=/opt/maya/src/data/expert-profile-ik2small.bin`,
+`IK2_HOT_FILE=/mnt/models/Inkling-2-Small/maya-ik2/expert-hot.bin`,
+`IK2_LT_STORE=/mnt/models/Inkling-2-Small/maya-ik2/lt-picks.txt`, `IK2_UNSUPPORTED=1`,
+`IK2_ROOM_MB=768`, `IK2_ROOM1_MB=512`, `IK2_ATTN_RDNA=1`, `IK2_PFX=1`, `IK2_PEER_DIRECT_SIGNAL=1`, `IK2_AHEAD=8`;
+temp 1.0 / top_p 0.95, effort high. 7 of 8 full-attention FP8 KV visits stream from pinned host RAM (`8.00 GiB`), leaving 1 visit (`1.00 GiB`) + `0.06 GiB` ring + 40 sliding layers in GPU 0 VRAM and expanding GPU 0's expert tier to `1,187` slots (`8.6 GiB`; `~46 GiB` across 3 cards); live 512K `:8088` smoke **16.5 tok/s** (`60.69 ms/tok`), 0 ms KFD evictions, VRAM `19.80 / 19.94 / 19.95 GiB` × 3.
 
 **GLM-5.3 args:** `--glm-pack /mnt/models/maya-glm53/Maya-XS/pack --expert-cache auto --prefill 4096 --kv-streaming on --kv-resident 32768`;
 env `MAYA_GLM_RESERVE_MB=512`, `MAYA_GLM_RAM_HEADROOM_GB=16`, `MAYA_GLM_PREFILL_SUB=1024`, `MAYA_GLM_PREFILL_MB=4096`,
 `MAYA_GLM_SPLIT_CARDS=19.89:800,19.89:800,19.89:800,19.89:800` (real bandwidth for the split search; HIP reads 100 GB/s),
 `MAYA_GLM_SPLIT_LOG=1`, `MAYA_GLM_SAME_ANSWERS=0` (v1.1.75's fixed draft length / no lane re-plan off), `MAYA_GLM_ROW_HALVES=1` (RAM-tier expert rows split per socket, patch 0017); temp 1.0 / top_p 0.95, effort high. Split auto -> 22/16/20/20.
 
-**Image:** `local-llm-runner-maya:latest` = `:v1.1.78-ra` (`bf7e2dd2`): Maya v1.1.78 (1016876a) + patches in
+**Image:** `local-llm-runner-maya:latest` = `:v1.1.89-ik2-kv` (`d542dc18`): Maya v1.1.89 (c9f55601) + patches in
 `runner/maya/patches` (ML4 families need image `:v1.1.56-ra906`):
 - 0013: DS4 CPU-lane read-ahead (engine branch `ds4-decode-graph` a08d45e on Cass67/project-maya).
 - 0016 dropped at v1.1.78: the glm-dsa FFN-width fix is upstream (3f63499, #1200, our PR #1191).
 - 0017: `MAYA_GLM_ROW_HALVES` on HIP (the 7900 XT reports no `CanUseHostPointerForRegisteredMem`; the patch checks the mapping instead).
+- 0018: `maya-ik2` HIP multi-GPU perf — coherent host-mapped mailbox (`IK2_PEER_DIRECT_SIGNAL=1`, upstream PR [#1453](https://github.com/mw00/project-maya/pull/1453)), 3-GPU parallel + super-chunk prefill (`IK2_PFX=1`, `W.T_sup=4096` on 20 GiB cards, RDNA MoE prompt guard `!px && !p1`, PR [#1454](https://github.com/mw00/project-maya/pull/1454)), split CPU lane opt-in (PR [#1455](https://github.com/mw00/project-maya/pull/1455)), and local-only `IK2_SKIP` (default 0/off). Linux `MPOL_LOCAL` AutoNUMA opt-out filed as PR [#1456](https://github.com/mw00/project-maya/pull/1456). See `docs/INKLING2-RDNA3.md` for full benchmarks and next optimization targets.
+- 0019: `maya-ik2` Wave32-native RDNA 3 (`gfx1100`) IQ expert GEMV kernels (`experts_rdna_iq_gu_kernel` for `IQ2_XXS`/`IQ2_XS`/`IQ3_XXS`, `experts_rdna_iq_down_kernel` for `IQ1_S`/`IQ1_M`/`IQ2_XXS`/`IQ2_XS`/`IQ3_XXS` using LDS grid tables + `v_dot2_f32_f16` + `v_perm_b32`, plus `__HIP_DEVICE_COMPILE__` fix on `iq*_grid_at`/`iq_signs8`; `IK2_IQ_FAST=0` disables; upstream PR [#1465](https://github.com/mw00/project-maya/pull/1465)). 2.0–2.9× faster expert GEMV (`8.31 -> 3.47 ms/tok` at 4/8 active), −5.37 ms/tok on 3× RX 7900 XT, lossless (`KL 0.0040`, `PPL 5.246`).
+- 0020: `maya-ik2` single-stream peer look-ahead on `T.s` (coherent 128-byte host-mapped `g_ahead.top` broadcast, HIP default `IK2_PEER_AHEAD_CAP=2`, `=0` disables) + GPU 0 look-ahead `off_fetch_copy` grid cap (HIP default `IK2_AHEAD_BLOCKS=24`, `=0` reverts to `2*sms`; upstream PR [#1470](https://github.com/mw00/project-maya/pull/1470)). Deadlock-free with `IK2_PEER_DIRECT_SIGNAL=1`, bit-identical (`270/448 = 60.27%`), `+2.2%` (`15.38 -> 15.72 tok/s`, `−1.41 ms/tok`) on deterministic 448-token `IK2_HOT=0` A/B.
+- 0021: `maya-ik2` multi-GPU KV lending (`IK2_LEND` lends GPU 0's unused KV buffer tail to GPU 0's own uncached misses, skipping `g_held`/`g_fby`/`g_mpart.on`: `+526` extra experts at 256K, GPU 0 fetch `87.7 -> 49.7 MiB/tok`, `14.89 -> 15.73 tok/s` = **+5.6%**, bit-identical) + multi-GPU `--kv-streaming` unlock (upstream PR [#1482](https://github.com/mw00/project-maya/pull/1482); `512K` ctx loads with 7/8 full-attention visits in RAM and `1,187` GPU 0 experts, `15.23 tok/s` CLI / `16.5 tok/s` live, bit-identical).
 - 0015 dropped: maya-hy4 on HIP is upstream since v1.1.68. 0014 dropped: #906 is upstream (c89ebef).
 
 **Hy4 args:** `--pack /mnt/models/angelslim-hy4-flash/maya-hy4 --max-context 524288 --tp 0 --mtp --chunk 2048
@@ -47,7 +61,9 @@ rest on the CPU lane), sampling temp 0.9 / top_p 1.0, effort high. No `HY4_*` en
 | CPU lane | `MAYA_DS4_RAM_SKIP_W=0.16` (lossy), `MAYA_DS4_AHEAD_RAM=1`, `MAYA_DS4_LANE_PF=2` |
 
 **Host:** runner containers get `CAP_SYS_NICE` and the seccomp profile `container/backend/seccomp-runner.json`
-(Docker's default + `move_pages`) (`container/backend/runtime.py`). GPU fans: `scripts/gpu-fan-floor`
+(Docker's default + `move_pages`) (`container/backend/runtime.py`). Sysctl `/etc/sysctl.d/99-local-llm-rocm.conf`
+sets `kernel.numa_balancing=0` and `vm.compaction_proactiveness=0` to prevent AutoNUMA PTE invalidations from
+triggering `amdgpu_amdkfd_evict_userptr` stalls on pinned host expert arenas. GPU fans: `scripts/gpu-fan-floor`
 (target 85 C, min pwm 35, zero-rpm on), re-applied every 10 min by `gpu-fan-floor.timer`. GPU board power: `scripts/gpu-power-cap` at boot,
 04/a3 253 W, 09/a6 238 W (BIOS floors); `amdgpu-powercap.service` (raise to 333 W) disabled.
 GPU 04:00.0 sits in Slot1 (root port 00:01.1, capped x4 Gen3); Slot2 (05:00.0, x16) is empty since the 11-10 rack move.
@@ -57,12 +73,75 @@ The previous auto-chunk reference at 18.9K was 292 tok/s prefill and 11.3 cold /
 DS4 (stopped) prefill ~375 tok/s at 40K warm, ~525 -> ~440 tok/s per chunk across a 456K read (x4 CUDA0 link,
 3.2 GB/s vs 13.6). Warm decode 55.6 tok/s on v1.1.65 with the 238/253 W caps. Hy4 (stopped): decode 25-30 tok/s.
 
-**Rollback tags:** `before-v1.1.78-20261124` (v1.1.75 + 0013/0016/0017, `81186e2e`), `before-0017-20261124` (v1.1.75 + 0013/0016, `a957a466`), `before-v1.1.75-20261123` (v1.1.72 + 0013), `before-v1.1.70-20261120` (v1.1.67 + #1040 + 0013/0015), `before-hy4b-20261118` (first 0015), `before-v1.1.67-20261118` (v1.1.65 + 0013/0014), `before-v1.1.65-20261117` (v1.1.58 + 0013/0014), `before-v1.1.58-20261111` (v1.1.56 + 0012-0014), `before-906-20261107` (read-ahead without 0014), `before-v1.1.56-20261107` (v1.1.55).
+**Rollback tags:** `before-0021-mgpu-kv-20261202` (v1.1.89 + 0013/0017–0020, `2294d39b`), `before-0020-peer-ahead-20261202` (v1.1.89 + 0013/0017/0018/0019, `7d9d6c58`), `before-0019-rdna3-iq-20261201` (v1.1.89 + 0013/0017/0018, `58dfd06e`), `before-v1.1.89-ik2-20261201` (v1.1.78 + 0013/0017, `bf7e2dd2`), `before-v1.1.78-20261124` (v1.1.75 + 0013/0016/0017, `81186e2e`), `before-0017-20261124` (v1.1.75 + 0013/0016, `a957a466`), `before-v1.1.75-20261123` (v1.1.72 + 0013), `before-v1.1.70-20261120` (v1.1.67 + #1040 + 0013/0015), `before-hy4b-20261118` (first 0015), `before-v1.1.67-20261118` (v1.1.65 + 0013/0014), `before-v1.1.65-20261117` (v1.1.58 + 0013/0014), `before-v1.1.58-20261111` (v1.1.56 + 0012-0014), `before-906-20261107` (read-ahead without 0014), `before-v1.1.56-20261107` (v1.1.55).
 
 **GLM-5.3 KV streaming:** All four GPUs cache 32,768 positions per DSA layer in VRAM. The full latent cache is
 backed by 13.9 GB of pinned RAM. Indexer keys remain in VRAM. The GPU expert pools total 55.5 GiB.
 
 ## Log
+
+### 2026-12-02 Live `maya-ik2-small` switched to 512K (`524288`) context with `--kv-streaming on`
+
+- What: updated `maya-ik2-small` profile `default` in `configs/profiles.json`, `configs/accepted/maya-ik2-small.json`, and remote `~/.local/share/local_llm/profiles.json` (backup: `profiles.json.bak-20261202-256k`) from `--max-context 262144` to `--max-context 524288 --kv-streaming on`, and restarted live cluster `0663b08f` via `local-llm-mgmt` (`:3100`). Filed upstream PR [#1482](https://github.com/mw00/project-maya/pull/1482) for `0021`.
+- Why: doubles live context window to 512K while moving 7/8 full-attention KV visits to pinned host RAM (`8.00 GiB`), actually increasing GPU 0's resident expert tier from `921` (`6.7 GiB` at 256K) to `1,187` slots (`8.6 GiB` at 512K).
+- Effect: live 512K cluster `0663b08f` verified healthy on `:8088` (`n_ctx: 524288`, `status: loaded`) and `:3200`, `RestartCount=0`, VRAM `19.80 / 19.94 / 19.95 GiB`, `0 ms` KFD eviction delta, live 128-token smoke completion **`16.5 tok/s`** (`60.69 ms/tok`).
+- Rollback: `cp ~/.local/share/local_llm/profiles.json.bak-20261202-256k ~/.local/share/local_llm/profiles.json` + restart cluster `0663b08f` (reverts to 256K resident KV + `IK2_LEND`).
+- Commit: uncommitted.
+
+### 2026-12-02 Maya v1.1.89 + 0021 multi-GPU KV lending (`IK2_LEND`) & `--kv-streaming` unlock live
+
+- What: added `runner/maya/patches/0021-ik2-multi-gpu-kv-lend-and-stream.patch` (unlocks `IK2_LEND` KV lending on multi-GPU splits by filtering `lend_grow` candidates to GPU 0's own uncached misses `!(g_two.on && g_held[key]) && !(g_pfetch && g_fby[key])` and skipping `g_mpart.on`; unlocks `--kv-streaming` on multi-GPU since GPU 0 owns all KV buffers), built `local-llm-runner-maya:v1.1.89-ik2-kv` (`d542dc18`, tagged `:latest`; rollback `before-0021-mgpu-kv-20261202` = `2294d39b`), and started live cluster `0663b08f` (`maya-ik2-small`, 256K ctx) via `local-llm-mgmt` (`:3100`).
+- Why: at 256K ctx, all `4.23–4.55 GiB` of FP8 KV sits on GPU 0, shrinking GPU 0's expert tier to 921 slots (`6.7 GiB`) and blocking 512K–1M ctx. Multi-GPU `IK2_LEND` puts the unused tail of GPU 0's 256K KV buffer to work holding `+526` extra hot experts with zero KV PCIe traffic (handing rows back seamlessly as context grows), while multi-GPU `--kv-streaming on` streams 7/8 full-attention visits from host RAM to support 512K–1M ctx.
+- Effect: strictly matched deterministic 448-token `IK2_HOT=0` A/B at 256K ctx: `14.89 -> 15.73 tok/s` (**+5.6%**, **−3.58 ms/tok**), GPU 0 VRAM hit `92.0% -> 95.3%`, GPU 0 fetch `87.7 -> 49.7 MiB/tok` (**−43.3%**), bit-identical (`270/448 = 60.27%`). At 512K ctx with `--kv-streaming on`: loads cleanly with 7/8 full visits in RAM (`8.00 GiB`), `1,187` GPU 0 experts (`8.6 GiB`), `15.23 tok/s`, bit-identical (`270/448 = 60.27%`).
+- Rollback: `docker tag local-llm-runner-maya:before-0021-mgpu-kv-20261202 local-llm-runner-maya:latest` + restart cluster `0663b08f` (or set `IK2_LEND=0` to disable KV lending at runtime).
+- Commit: uncommitted.
+
+### 2026-12-02 Maya v1.1.89 + 0020 single-stream peer look-ahead (`T.s`) & GPU 0 ahead grid cap live
+
+- What: added `runner/maya/patches/0020-ik2-hip-peer-ahead-single-stream.patch` (single-stream peer look-ahead on `T.s` right after `mail_publish` via a 128-byte coherent host-mapped `g_ahead.top` broadcast, HIP default `IK2_PEER_AHEAD_CAP=2`; plus GPU 0 `g_ahead.s` `off_fetch_copy` grid cap, HIP default `IK2_AHEAD_BLOCKS=24`; both overrideable to `0`), built `local-llm-runner-maya:v1.1.89-ik2-pa` (`2294d39b`, tagged `:latest`; rollback `before-0020-peer-ahead-20261202` = `7d9d6c58`), and started live cluster `0663b08f` (`maya-ik2-small`, 256K ctx) via `local-llm-mgmt` (`:3100`).
+- Why: zero-stall 6-bucket profiling inside `fast_token_launches` revealed that dense + resident expert compute is already at the RX 7900 XT floor (`15.8 ms/tok`), while GPU 0's `g_ahead.s` `off_fetch_copy<<<168, 256>>>` starved GPU 0 CUs (`+20 ms` on Bucket 4) and GPU 1 & GPU 2 sat idle during GPU 0's `12.6 ms` QKV/Attention window because upstream disables multi-stream `T.as` peer look-ahead when `T.mail` (`IK2_PEER_DIRECT_SIGNAL=1`) is enabled. Running peer look-ahead strictly in-order on `T.s` after `mail_publish` eliminates cross-stream races/deadlocks and halves peer on-demand PCIe misses (`6.3%/5.9% -> 3.1%/2.9%`).
+- Effect: strictly matched deterministic 448-token `IK2_HOT=0` A/B: `15.38 -> 15.72 tok/s` (**+2.2%**, **−1.41 ms/tok**), bit-identical agreement (`270/448 = 60.27%`), zero deadlocks. Live 256K cluster `0663b08f` verified healthy on `:8088` and `:3200` (`ctx 262144`, `RestartCount=0`, VRAM `19.79 / 19.93 / 19.93 GiB`, `0 ms` KFD eviction delta, cold-topic smoke `15.3 tok/s`).
+- Rollback: `docker tag local-llm-runner-maya:before-0020-peer-ahead-20261202 local-llm-runner-maya:latest` + restart cluster `0663b08f` (or set `IK2_PEER_AHEAD_CAP=0 IK2_AHEAD_BLOCKS=0` in profile env to disable at runtime without rebuilding).
+- Commit: uncommitted.
+
+### 2026-12-02 Maya v1.1.89 + 0019 Wave32-native RDNA 3 (`gfx1100`) IQ expert GEMV kernels live
+
+- What: added `runner/maya/patches/0019-ik2-hip-rdna3-iq-gemv.patch` (lossless Wave32 `gfx1100` kernels `experts_rdna_iq_gu_kernel` for `IQ2_XXS`/`IQ2_XS`/`IQ3_XXS` and `experts_rdna_iq_down_kernel` for `IQ1_S`/`IQ1_M`/`IQ2_XXS`/`IQ2_XS`/`IQ3_XXS`, plus `__HIP_DEVICE_COMPILE__` fix on `iq*_grid_at`/`iq_signs8`, gated by `IK2_IQ_FAST=0` off), built `local-llm-runner-maya:v1.1.89-ik2-iq` (`7d9d6c58`, tagged `:latest`; rollback `before-0019-rdna3-iq-20261201`), and restarted live cluster `0663b08f` (`maya-ik2-small`, 256K ctx) via `local-llm-mgmt` (`:3100`).
+- Why: stock `maya-ik2` disabled NVIDIA's `IqFast` on HIP and fell back to the monolithic unspecialized `sub32_dot`/`row_dot_2` switch (135–218 GB/s on RX 7900 XT, 18–27% of GDDR6 bandwidth, plus `#ifdef __CUDA_ARCH__` missed HIP on `iq*_grid_at`/`iq_signs8`). Wave32-native 128-thread kernels (`W=4`, `LPR=8/16`, `1–8 KiB` LDS grid tables, zero LDS for `x`, and `v_dot2_f32_f16` + `v_perm_b32` + precomputed LDS `sm_sx` on native FP16 `down` inputs) lift expert GEMV to `330–547 GB/s` (**2.0–2.9×** faster; 48-layer resident expert compute `8.31 -> 3.47 ms/tok` at 4/8 active).
+- Effect: strictly matched `IK2_HOT=0` 3-GPU 448-token A/B (`80.5 MiB/tok` fetched on both): `14.28 -> 15.47 tok/s` (**+8.3%**, **−5.37 ms/tok**); warm `IK2_HOT=1` CLI eval **17.95 tok/s** with lossless quality (`KL 0.0040`, `top1 97.3%`, `PPL 5.246` vs stock `5.240`). Live 256K cluster `0663b08f` verified healthy on `:8088` and `:3200` (`ctx 262144`, `RestartCount=0`, VRAM `21.24–21.40 / 21.46 GiB` × 3, `0 ms` KFD eviction delta); live decode reached **17.2 tok/s** at `88.5%` cache hit (router smoke **14.5 tok/s** @ 83.3% hit).
+- Rollback: `docker tag local-llm-runner-maya:before-0019-rdna3-iq-20261201 local-llm-runner-maya:latest` + restart cluster `0663b08f` (or set `IK2_IQ_FAST=0` in profile env to disable at runtime without rebuilding).
+- Commit: uncommitted.
+
+### 2026-12-01 Inkling-2-Small bumped to 256K (`262144`) context + host AutoNUMA disabled (`kernel.numa_balancing=0`)
+
+- What: raised `maya-ik2-small` (`default` profile + accepted manifest) from `32768` to `262144` (256K) context and restarted cluster `0663b08f`. Added `/etc/sysctl.d/99-local-llm-rocm.conf` on `ubt26` (`kernel.numa_balancing = 0`, `vm.compaction_proactiveness = 0`) and applied via `sysctl -p`. Filed upstream PR [#1456](https://github.com/mw00/project-maya/pull/1456) to port `maya-ds4`'s `set_mempolicy(MPOL_LOCAL)` opt-out into `maya-ik2` (alongside [#1453](https://github.com/mw00/project-maya/pull/1453)–[#1455](https://github.com/mw00/project-maya/pull/1455); details and next targets in `docs/INKLING2-RDNA3.md`).
+- Why: user requested >= 256K context. On 3x 7900 XT, Inkling-2-Small's FP8 KV cache is only 16 KB/tok (`4.55 GiB` at 256K in GPU 0 VRAM), leaving `47.23 GiB` for experts. During initial 256K testing, generation stalled for 3–8 s mid-decode and tripped the 5 s HIP mailbox timeout (`visit 10364 waited more than 5000 ms for GPU 2`). Inspecting `/sys/class/kfd/kfd/proc/<pid>/stats_*/evicted_ms` caught **105.8 s** of cumulative KFD queue eviction (`+7,716 ms` during a single 13.5 s 80-token decode!) caused by `kernel.numa_balancing=1` firing `+2.46M` PTE updates / `+398K` page migrations against the 144 GiB `hipHostRegister`'d userptr arena.
+- Effect: immediately after `kernel.numa_balancing=0`, KFD `evicted_ms` delta dropped to **`0 ms`** across all 3 GPUs. At full 256K (`262144`) context: decode jumped from `5.9 tok/s` (eviction-stalled) to **14.6–17.1 tok/s** (avg 16.1 tok/s across 3 prompts; 14.0 tok/s on cold 80-tok check), 4,256-token uncached prefill **304.2 tok/s** (**15.5 tok/s** decode), `/v1/models` reports `262144` on `:8088` and `:3200`, `RestartCount=0`, VRAM 21.29–21.41 / 21.46 GiB. Benefits all ROCm pinned-host-memory engines on `ubt26` (GLM-5.3, DS4, Hy4, IK2).
+- Rollback: restore `~/.local/share/local_llm/profiles.json.bak-20261201-ctx256k` for 32K context; remove `/etc/sysctl.d/99-local-llm-rocm.conf` and `sudo sysctl -w kernel.numa_balancing=1 vm.compaction_proactiveness=20` for sysctl.
+- Commit: uncommitted.
+
+### 2026-12-01 Maya v1.1.89 + 0018 HIP perf; Inkling-2-Small (`maya-ik2-small`) live on 3x 7900 XT
+
+- What: built `local-llm-runner-maya:v1.1.89-ik2` (`58dfd06e`) = upstream `v1.1.89` (`c9f55601`, including `392dd473` VRAM trim) + `0013` + `0017` + new `0018-ik2-hip-perf.patch`, retagged `:latest`. Updated `local-llm-mgmt:/app/backend/runtime.py` (writable `<gguf_dir>/maya-ik2` bind-mount for `--model` profiles), installed `maya-ik2-small.json` accepted manifest, registered `maya-ik2-small/default` in repo + live `local-llm-mgmt`, stopped dev container `ik2-dev`, and started cluster `0663b08f` (`:8088`, routed on `:3200`).
+- Why: stock `maya-ik2` on 2x 7900 XT with GPU drafting ran at 3.7–5.8 tok/s (~4.8 avg) because drafting stole 6.4 GiB VRAM and HIP disabled the host-mapped peer mailbox (`IK2_PEER_DIRECT_SIGNAL=1`), 3-GPU parallel prefill (`IK2_PFX=1`), and super-chunk prefill (`W.T_sup` gated at 20 GiB free). Moving to all 3 working 7900 XTs (`--gpus 3 --drafting off`, `maya_gpus [1,2,0]`), porting the coherent HIP mailbox, unlocking `IK2_PFX=1` + `W.T_sup=4096`, and enabling `IK2_AHEAD=8` lifts VRAM hit rate to ~95.4% + 2.5% staging (58.7 MiB/tok fetched vs 723.1 MiB/tok on 2 GPUs) with lossless quality (KL 0.0049 on 448-tok eval). `IK2_HOT_FILE` and `IK2_LT_STORE` point into the writable `/mnt/models/Inkling-2-Small/maya-ik2/` mount so learned hot experts persist across restarts.
+- Effect: cluster `0663b08f` running cleanly (`RestartCount=0`), `/v1/models` healthy on `:8088` and `:3200` (`maya-ik2-small`, ctx `32768`), VRAM 21.39 / 21.24 / 21.39 GiB of 21.46 GiB across GPU 0/1/2, `expert-hot.bin` persisted (73.7 KB). Live production benchmark: cold decode 9.8 → 12.3 tok/s, warm decode **12.7 / 14.6 tok/s** on `:8088` (**13.5 tok/s** via `:3200`), 4,256-token uncached prefill **403.5 tok/s**.
+- Rollback: `docker tag local-llm-runner-maya:before-v1.1.89-ik2-20261201 local-llm-runner-maya:latest`, restore `ubt26:~/.local/share/local_llm/runtime.py.bak-20261201-ik2` into `local-llm-mgmt:/app/backend/runtime.py` + `docker restart local-llm-mgmt`, restore `profiles.json.bak-20261201-ik2` (or `POST /api/clusters/0663b08f/start` with `maya-glm53-flash-q4xl-huihui` / `3card`).
+- Commit: uncommitted.
+
+### 2026-11-30 3-card running after Slot1/Slot2 failures; GLM-5.3-Flash huihui 3card live
+
+What: CPU1 Slot1 (00:01.1) and Slot2 (00:02.0) stopped training GPUs; Sabrent NVMe removed. Added `3card` profiles to
+`maya-glm53-xs` (split cards 19.89:800 x3), `maya-dsv41-q4xl-huihui` (`--tp 2`, `maya_gpus [1,2,0]`,
+`MAYA_DS4_DRAFT_DEV=0,1,0`; cannot load without `/mnt/hfcache`) and `maya-glm53-flash-q4xl-huihui` (no DFlash2 / vision
+/ usage file, `MAYA_GLM_SPLIT=16,31`). Cluster `0663b08f` remapped to 05:00.0/a3:00.0/a6:00.0. mgmt would not start
+(`~/.cache/huggingface` symlinks into unmounted `/mnt/hfcache`); created empty `/mnt/hfcache/huggingface/hub` on the
+root fs as a placeholder (hidden once the Sabrent mounts again; restart mgmt then).
+Why: get a model serving on the 3 GPUs that still enumerate. Hidden BIOS setup (IntelSetup) dumped via UEFI shell:
+all PCIe settings stock (bifurcation Auto, no hidden ports), so the dead slots are hardware.
+Effect: GLM Flash 3card loads in ~270 s, 0 restarts, VRAM 99% x3, short request OK (~10 tok/s on 10 tokens, cold).
+Rollback: ubt26 `runs/clusters/0663b08f.json.bak-20261130-07` (and `.bak-20261130-3card`), `profiles.json.bak-20261130-glmf3`;
+start `maya-glm53-xs` default once 4 cards are back.
+Commit: uncommitted.
 
 ### 2026-11-24 Maya v1.1.78 (0016 upstream)
 - What: image `local-llm-runner-maya:v1.1.78-ra` (`bf7e2dd2`) = v1.1.78 (1016876a) + 0013 + 0017, built from a synced
