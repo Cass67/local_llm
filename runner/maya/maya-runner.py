@@ -34,8 +34,6 @@ ap.add_argument("--vision-model", default="", help="the vocab GGUF maya-vision t
 ap.add_argument("engine_args", nargs=argparse.REMAINDER)
 a = ap.parse_args()
 args = a.engine_args[1:] if a.engine_args[:1] == ["--"] else a.engine_args
-if bool(a.vision_mmproj) != bool(a.vision_model):
-    sys.exit("maya-runner: images need both --vision-mmproj and --vision-model")
 pack_flag = next((f for f in ("--glm-pack", "--pack", "--model") if f in args), None)
 if pack_flag is None:
     sys.exit(
@@ -45,6 +43,8 @@ if pack_flag is None:
 # maya-ik2 (Inkling 2) reads its first GGUF shard in place; the maya-ik2/ folder beside it
 # holds the tokenizer
 ik2 = pack_flag == "--model"
+if not ik2 and bool(a.vision_mmproj) != bool(a.vision_model):
+    sys.exit("maya-runner: images need both --vision-mmproj and --vision-model")
 deepseek = pack_flag == "--pack"
 # maya-mm3 (MiniMax-M3.1-Flash) and maya-hy4 (Hy4-flash, text only) take --pack too: mm3/hy4.txt
 pack_dir = Path(args[args.index(pack_flag) + 1])
@@ -120,7 +120,7 @@ if a.vision_mmproj:
     cfg["vision"] = {
         "exe": str(SRC / "engine" / "maya-vision"),
         "mmproj": a.vision_mmproj,
-        "model": a.vision_model,
+        **({"model": a.vision_model} if a.vision_model else {}),
         "gpu": False,
     }
 cfg.update(json.loads(a.server))

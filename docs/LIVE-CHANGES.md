@@ -16,19 +16,19 @@ the box, so DS4 Q4 huihui cannot load (its pack reads `dspark.bin` and `wo_b-hui
 and every HF-cache model is unavailable. `maya-glm53-flash-q4xl-huihui` (`3card`), `maya-glm53-xs`,
 `maya-dsv41-q4xl-huihui`, and `maya-hy4-flash-q4km` are configured but stopped.
 
-**Inkling-2-Small args/env:** `--model /mnt/models/Inkling-2-Small/Inkling-2-Small-IQ2_XXS-mix-00001-of-00004.gguf --max-context 524288 --gpus 3 --drafting off --kv-streaming on`;
+**Inkling-2-Small args/env:** `--model /mnt/models/Inkling-2-Small/Inkling-2-Small-IQ2_XXS-mix-00001-of-00004.gguf --max-context 524288 --gpus 3 --drafting off --kv-streaming on`; vision: CPU `maya-vision` (`inkling2v_patch.py`) + `/mnt/models/Inkling-2-Small/mmproj-Inkling-2-Small-F16.gguf` (no `"model"` key in `vision` config);
 env `IK2_KV=fp8`, `IK2_WARM=/opt/maya/src/data/expert-profile-ik2small.bin`,
 `IK2_HOT_FILE=/mnt/models/Inkling-2-Small/maya-ik2/expert-hot.bin`,
 `IK2_LT_STORE=/mnt/models/Inkling-2-Small/maya-ik2/lt-picks.txt`, `IK2_UNSUPPORTED=1`,
 `IK2_ROOM_MB=768`, `IK2_ROOM1_MB=512`, `IK2_ATTN_RDNA=1`, `IK2_PFX=1`, `IK2_PEER_DIRECT_SIGNAL=1`, `IK2_AHEAD=8`;
-temp 1.0 / top_p 0.95, effort high. 7 of 8 full-attention FP8 KV visits stream from pinned host RAM (`8.00 GiB`), leaving 1 visit (`1.00 GiB`) + `0.06 GiB` ring + 40 sliding layers in GPU 0 VRAM and expanding GPU 0's expert tier to `1,187` slots (`8.6 GiB`; `~46 GiB` across 3 cards); live 512K `:8088` smoke **16.5 tok/s** (`60.69 ms/tok`), 0 ms KFD evictions, VRAM `19.80 / 19.94 / 19.95 GiB` × 3.
+temp 1.0 / top_p 0.95, effort high. 7 of 8 full-attention FP8 KV visits stream from pinned host RAM (`8.00 GiB`), leaving 1 visit (`1.00 GiB`) + `0.06 GiB` ring + 40 sliding layers in GPU 0 VRAM and expanding GPU 0's expert tier to `1,187` slots (`8.6 GiB`; `~46 GiB` across 3 cards); live 512K `:8088` smoke **16.5 tok/s** (`60.69 ms/tok`), 0 ms KFD evictions, VRAM `19.80 / 19.95 / 19.95 GiB` × 3.
 
 **GLM-5.3 args:** `--glm-pack /mnt/models/maya-glm53/Maya-XS/pack --expert-cache auto --prefill 4096 --kv-streaming on --kv-resident 32768`;
 env `MAYA_GLM_RESERVE_MB=512`, `MAYA_GLM_RAM_HEADROOM_GB=16`, `MAYA_GLM_PREFILL_SUB=1024`, `MAYA_GLM_PREFILL_MB=4096`,
 `MAYA_GLM_SPLIT_CARDS=19.89:800,19.89:800,19.89:800,19.89:800` (real bandwidth for the split search; HIP reads 100 GB/s),
 `MAYA_GLM_SPLIT_LOG=1`, `MAYA_GLM_SAME_ANSWERS=0` (v1.1.75's fixed draft length / no lane re-plan off), `MAYA_GLM_ROW_HALVES=1` (RAM-tier expert rows split per socket, patch 0017); temp 1.0 / top_p 0.95, effort high. Split auto -> 22/16/20/20.
 
-**Image:** `local-llm-runner-maya:latest` = `:v1.1.89-ik2-kv` (`d3ea14d5`): Maya v1.1.89 (c9f55601) + patches in
+**Image:** `local-llm-runner-maya:latest` = `:v1.1.89-ik2-vision` (`7cad91f6`): Maya v1.1.89 (c9f55601) + `inkling2v_patch.py` in `maya-vision` + patches in
 `runner/maya/patches` (ML4 families need image `:v1.1.56-ra906`):
 - 0013: DS4 CPU-lane read-ahead (engine branch `ds4-decode-graph` a08d45e on Cass67/project-maya).
 - 0016 dropped at v1.1.78: the glm-dsa FFN-width fix is upstream (3f63499, #1200, our PR #1191).
@@ -73,12 +73,31 @@ The previous auto-chunk reference at 18.9K was 292 tok/s prefill and 11.3 cold /
 DS4 (stopped) prefill ~375 tok/s at 40K warm, ~525 -> ~440 tok/s per chunk across a 456K read (x4 CUDA0 link,
 3.2 GB/s vs 13.6). Warm decode 55.6 tok/s on v1.1.65 with the 238/253 W caps. Hy4 (stopped): decode 25-30 tok/s.
 
-**Rollback tags:** `before-0021-mgpu-kv-20261202` (v1.1.89 + 0013/0017–0020, `2294d39b`), `before-0020-peer-ahead-20261202` (v1.1.89 + 0013/0017/0018/0019, `7d9d6c58`), `before-0019-rdna3-iq-20261201` (v1.1.89 + 0013/0017/0018, `58dfd06e`), `before-v1.1.89-ik2-20261201` (v1.1.78 + 0013/0017, `bf7e2dd2`), `before-v1.1.78-20261124` (v1.1.75 + 0013/0016/0017, `81186e2e`), `before-0017-20261124` (v1.1.75 + 0013/0016, `a957a466`), `before-v1.1.75-20261123` (v1.1.72 + 0013), `before-v1.1.70-20261120` (v1.1.67 + #1040 + 0013/0015), `before-hy4b-20261118` (first 0015), `before-v1.1.67-20261118` (v1.1.65 + 0013/0014), `before-v1.1.65-20261117` (v1.1.58 + 0013/0014), `before-v1.1.58-20261111` (v1.1.56 + 0012-0014), `before-906-20261107` (read-ahead without 0014), `before-v1.1.56-20261107` (v1.1.55).
+**Rollback tags:** `before-ik2-vision-20261202` (v1.1.89 + 0013/0017–0021, no `inkling2v`, `d3ea14d5`), `before-0021-mgpu-kv-20261202` (v1.1.89 + 0013/0017–0020, `2294d39b`), `before-0020-peer-ahead-20261202` (v1.1.89 + 0013/0017/0018/0019, `7d9d6c58`), `before-0019-rdna3-iq-20261201` (v1.1.89 + 0013/0017/0018, `58dfd06e`), `before-v1.1.89-ik2-20261201` (v1.1.78 + 0013/0017, `bf7e2dd2`), `before-v1.1.78-20261124` (v1.1.75 + 0013/0016/0017, `81186e2e`), `before-0017-20261124` (v1.1.75 + 0013/0016, `a957a466`), `before-v1.1.75-20261123` (v1.1.72 + 0013), `before-v1.1.70-20261120` (v1.1.67 + #1040 + 0013/0015), `before-hy4b-20261118` (first 0015), `before-v1.1.67-20261118` (v1.1.65 + 0013/0014), `before-v1.1.65-20261117` (v1.1.58 + 0013/0014), `before-v1.1.58-20261111` (v1.1.56 + 0012-0014), `before-906-20261107` (read-ahead without 0014), `before-v1.1.56-20261107` (v1.1.55).
 
 **GLM-5.3 KV streaming:** All four GPUs cache 32,768 positions per DSA layer in VRAM. The full latent cache is
 backed by 13.9 GB of pinned RAM. Indexer keys remain in VRAM. The GPU expert pools total 55.5 GiB.
 
 ## Log
+
+### 2026-12-02 Live `maya-ik2-small` enabled CPU `maya-vision` (`inkling2v_patch.py` + `mmproj-Inkling-2-Small-F16.gguf`)
+
+- What:
+  - Added `/opt/maya/venv/bin/python tools/vision/inkling2v_patch.py third_party/llama.cpp` to `runner/maya/Dockerfile` before building `maya-vision`, and rebuilt/promoted `local-llm-runner-maya:v1.1.89-ik2-vision` (`7cad91f6`) as `:latest` (previous `:v1.1.89-ik2-kv` `d3ea14d5` tagged `before-ik2-vision-20261202`).
+  - Updated `runner/maya/maya-runner.py` to accept `--vision-mmproj` without `--vision-model` for `--model` (`maya-ik2`) and omit `"model"` from `cfg["vision"]` when empty (Inkling 2 `maya-vision` reads only `mmproj`).
+  - Restored `maya-ik2-small` profile `default` to `Inkling-2-Small-IQ2_XXS-mix` Mode A (removed `IK2_LANE=1` after rejecting `Q8_0-NVFP4` at `3.5 tok/s`) and set `"mmproj": "/mnt/models/Inkling-2-Small/mmproj-Inkling-2-Small-F16.gguf"` in `configs/profiles.json` and remote `~/.local/share/local_llm/profiles.json` (backup: `profiles.json.bak-20261202-novision`); restarted cluster `0663b08f`.
+- Why: image requests to `maya-ik2-small` returned HTTP 400 (`reads text only without the image encoder`).
+- Effect: cluster `0663b08f` running on `7cad91f6` (`RestartCount=0`, VRAM `19.80 / 19.95 / 19.95 GiB`, `0 ms` KFD eviction delta); `:8088/v1/models` advertises `"input_modalities": ["text", "image", "video"]` at `n_ctx: 524288` (`:3200` advertises `['text', 'image']`); live 64×64 red PNG `/v1/chat/completions` returned HTTP 200 in `11.56 s` (`"The image is red"`).
+- Rollback: `docker tag local-llm-runner-maya:before-ik2-vision-20261202 local-llm-runner-maya:latest`, `cp ~/.local/share/local_llm/profiles.json.bak-20261202-novision ~/.local/share/local_llm/profiles.json`, and restart cluster `0663b08f`.
+- Commit: updated in same commit.
+
+### 2026-12-02 Live `maya-ik2-small` enabled `IK2_LANE=1` alongside 512K `--kv-streaming on`
+
+- What: added `"IK2_LANE": "1"` to `maya-ik2-small` profile `default` in `configs/profiles.json` and remote `~/.local/share/local_llm/profiles.json` (backup: `profiles.json.bak-20261202-lane0`), and restarted cluster `0663b08f` on image `d3ea14d5`.
+- Why: evaluate hybrid 42-thread AVX2 CPU lane + 3× RX 7900 XT alongside 512K `--kv-streaming on` on live 22K+ prompts.
+- Effect: cluster `0663b08f` verified healthy on `:8088` (`n_ctx: 524288`, `status: loaded`, `RestartCount=0`, `0 ms` KFD eviction delta), live 128-token smoke completion **`15.1 tok/s`** (`66.13 ms/tok`).
+- Rollback: `cp ~/.local/share/local_llm/profiles.json.bak-20261202-lane0 ~/.local/share/local_llm/profiles.json` + restart cluster `0663b08f`.
+- Commit: uncommitted.
 
 ### 2026-12-02 Live `maya-ik2-small` switched to 512K (`524288`) context with `--kv-streaming on`
 

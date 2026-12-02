@@ -86,6 +86,7 @@ RUN set -e; cd /opt/maya/src; root=/opt/rocm; \
 # stock. Images are on when the profile sets mmproj (+ maya_vision_model, the vocab GGUF).
 RUN set -e; cd /opt/maya/src; \
     /opt/maya/venv/bin/python tools/vision/glm5next_patch.py third_party/llama.cpp; \
+    /opt/maya/venv/bin/python tools/vision/inkling2v_patch.py third_party/llama.cpp; \
     cmake -S tools/vision -B build-vision-cpu -G Ninja -DCMAKE_BUILD_TYPE=Release \
       -DLLAMA_DIR=/opt/maya/src/third_party/llama.cpp -DMAYA_VISION_CUDA=OFF; \
     cmake --build build-vision-cpu --target maya-vision -j"$BUILD_JOBS"; \

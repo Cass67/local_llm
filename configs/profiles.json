@@ -3709,7 +3709,8 @@
       }
      },
      "temperature": 1.0,
-     "top_p": 0.95
+     "top_p": 0.95,
+     "mmproj": "/mnt/models/Inkling-2-Small/mmproj-Inkling-2-Small-F16.gguf"
     }
    }
   }
