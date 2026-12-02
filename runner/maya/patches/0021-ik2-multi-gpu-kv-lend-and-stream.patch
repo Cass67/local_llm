@@ -33,7 +33,15 @@
      if (g_tier_rank.size() == (size_t) c.n_layer * c.E)   // (the tier's whole-layer order: the next in it first)
          std::stable_sort(cand.begin(), cand.end(), [&](int a, int b) { return g_tier_rank[a] < g_tier_rank[b]; });
      else
-@@ -10313,10 +10313,8 @@
+@@ -8670,6 +8670,7 @@
+     const int C = c.C;
+     lend_check(M, pos0 + T);
+     wl_back(M);
++    kv_swing(M, true, pos0);
+     use_dev(M.L[0].dev);
+     off_keep_sync(c.E);
+     Work& W = dev_work(g_cur);
+@@ -10313,10 +10314,8 @@
          // and a half-GiB tier of experts (the offload layout, below), and only where the RAM holds the rows beside its
          // experts; where the offload path does not run, where the cache does not fit beside every expert.  The rows
          // in RAM are pinned: never more than the RAM has free.

@@ -28,7 +28,7 @@ env `MAYA_GLM_RESERVE_MB=512`, `MAYA_GLM_RAM_HEADROOM_GB=16`, `MAYA_GLM_PREFILL_
 `MAYA_GLM_SPLIT_CARDS=19.89:800,19.89:800,19.89:800,19.89:800` (real bandwidth for the split search; HIP reads 100 GB/s),
 `MAYA_GLM_SPLIT_LOG=1`, `MAYA_GLM_SAME_ANSWERS=0` (v1.1.75's fixed draft length / no lane re-plan off), `MAYA_GLM_ROW_HALVES=1` (RAM-tier expert rows split per socket, patch 0017); temp 1.0 / top_p 0.95, effort high. Split auto -> 22/16/20/20.
 
-**Image:** `local-llm-runner-maya:latest` = `:v1.1.89-ik2-kv` (`d542dc18`): Maya v1.1.89 (c9f55601) + patches in
+**Image:** `local-llm-runner-maya:latest` = `:v1.1.89-ik2-kv` (`0ec17038`): Maya v1.1.89 (c9f55601) + patches in
 `runner/maya/patches` (ML4 families need image `:v1.1.56-ra906`):
 - 0013: DS4 CPU-lane read-ahead (engine branch `ds4-decode-graph` a08d45e on Cass67/project-maya).
 - 0016 dropped at v1.1.78: the glm-dsa FFN-width fix is upstream (3f63499, #1200, our PR #1191).
@@ -84,7 +84,7 @@ backed by 13.9 GB of pinned RAM. Indexer keys remain in VRAM. The GPU expert poo
 
 - What: updated `maya-ik2-small` profile `default` in `configs/profiles.json`, `configs/accepted/maya-ik2-small.json`, and remote `~/.local/share/local_llm/profiles.json` (backup: `profiles.json.bak-20261202-256k`) from `--max-context 262144` to `--max-context 524288 --kv-streaming on`, and restarted live cluster `0663b08f` via `local-llm-mgmt` (`:3100`). Filed upstream PR [#1482](https://github.com/mw00/project-maya/pull/1482) for `0021`.
 - Why: doubles live context window to 512K while moving 7/8 full-attention KV visits to pinned host RAM (`8.00 GiB`), actually increasing GPU 0's resident expert tier from `921` (`6.7 GiB` at 256K) to `1,187` slots (`8.6 GiB` at 512K).
-- Effect: live 512K cluster `0663b08f` verified healthy on `:8088` (`n_ctx: 524288`, `status: loaded`) and `:3200`, `RestartCount=0`, VRAM `19.80 / 19.94 / 19.95 GiB`, `0 ms` KFD eviction delta, live 128-token smoke completion **`16.5 tok/s`** (`60.69 ms/tok`).
+- Effect: live 512K cluster `0663b08f` verified healthy on `:8088` (`n_ctx: 524288`, `status: loaded`) and `:3200`, `RestartCount=0`, VRAM `19.80 / 19.94 / 19.95 GiB`, `0 ms` KFD eviction delta, live 128-token smoke completion **`16.5 tok/s`** (`60.69 ms/tok`), and 7,069-token multi-chunk prefill **`481.2 tok/s`** (`12.6 tok/s` decode at 7K depth after adding `kv_swing(M, true, pos0)` to `forward_prefill_sup()`, image `0ec17038`).
 - Rollback: `cp ~/.local/share/local_llm/profiles.json.bak-20261202-256k ~/.local/share/local_llm/profiles.json` + restart cluster `0663b08f` (reverts to 256K resident KV + `IK2_LEND`).
 - Commit: uncommitted.
 
