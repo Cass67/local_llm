@@ -3697,6 +3697,7 @@
       "IK2_ROOM1_MB": "512",
       "IK2_ATTN_RDNA": "1",
       "IK2_PFX": "1",
+      "IK2_SUP": "4096",
       "IK2_PEER_DIRECT_SIGNAL": "1",
       "IK2_AHEAD": "8"
      },

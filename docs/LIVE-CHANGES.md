@@ -20,7 +20,7 @@ and every HF-cache model is unavailable. `maya-glm53-flash-q4xl-huihui` (`3card`
 env `IK2_KV=fp8`, `IK2_WARM=/opt/maya/src/data/expert-profile-ik2small.bin`,
 `IK2_HOT_FILE=/mnt/models/Inkling-2-Small/maya-ik2/expert-hot.bin`,
 `IK2_LT_STORE=/mnt/models/Inkling-2-Small/maya-ik2/lt-picks.txt`, `IK2_UNSUPPORTED=1`,
-`IK2_ROOM_MB=768`, `IK2_ROOM1_MB=512`, `IK2_ATTN_RDNA=1`, `IK2_PFX=1`, `IK2_PEER_DIRECT_SIGNAL=1`, `IK2_AHEAD=8`;
+`IK2_ROOM_MB=768`, `IK2_ROOM1_MB=512`, `IK2_ATTN_RDNA=1`, `IK2_PFX=1`, `IK2_SUP=4096`, `IK2_PEER_DIRECT_SIGNAL=1`, `IK2_AHEAD=8`;
 temp 1.0 / top_p 0.95, effort high. All 8 full-attention FP8 KV visits stay resident in GPU 0 VRAM (`~4.55 GiB`) with `IK2_LEND` lending unused KV tail to hot experts (eliminating PCIe KV streaming at deep context); VRAM `19.78 / 19.93 / 19.93 GiB` × 3, `0 ms` KFD evictions.
 
 **GLM-5.3 args:** `--glm-pack /mnt/models/maya-glm53/Maya-XS/pack --expert-cache auto --prefill 4096 --kv-streaming on --kv-resident 32768`;
@@ -79,6 +79,14 @@ DS4 (stopped) prefill ~375 tok/s at 40K warm, ~525 -> ~440 tok/s per chunk acros
 backed by 13.9 GB of pinned RAM. Indexer keys remain in VRAM. The GPU expert pools total 55.5 GiB.
 
 ## Log
+
+### 2026-12-02 Live `maya-ik2-small` set `IK2_SUP=4096` for 256K resident KV prefill
+
+- What: added `"IK2_SUP": "4096"` to `maya-ik2-small` `default` in `configs/profiles.json` and remote `~/.local/share/local_llm/profiles.json` (backup: `profiles.json.bak-20261202-sup2048`), and restarted cluster `0663b08f`.
+- Why: with 256K resident FP8 KV (`4.55 GiB` on GPU 0), `W.T_sup` auto-sized to `2048` instead of `4096` (~`9.5 GiB` free fell just below the `9×` `10.35 GiB` heuristic), halving prefill pass size and dropping 94K prefill from `~384` to `~287 tok/s`.
+- Effect: cluster `0663b08f` running cleanly with `IK2_SUP=4096` (`RestartCount=0`, `:8088` `loaded ctx=262144`, `modalities=['text', 'image', 'video']`, VRAM `19.78 / 19.93 / 19.92 GiB`, `:3200` `'OK'`).
+- Rollback: `cp ~/.local/share/local_llm/profiles.json.bak-20261202-sup2048 ~/.local/share/local_llm/profiles.json` + restart cluster `0663b08f`.
+- Commit: updated in same commit.
 
 ### 2026-12-02 Live `maya-ik2-small` switched back to `256K` (`262144`) resident KV (removed `--kv-streaming on`)
 
