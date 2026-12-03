@@ -12,12 +12,14 @@
 FROM ubuntu:24.04
 
 ARG MAYA_REPO=https://github.com/mw00/project-maya.git
+# v1.1.93: GLM-5.3 Intel Arc, token-usage page, GLM decode/verify PRs, v1.1.92 fixes (#1466 startup 500s);
+# 0018 rebased over the Windows IK2_SPLIT_EARLY guards (#1320).
 # v1.1.91: Inkling 2 AMD RDNA 3+ HIP kernels (ik2_rdna_iq/pf/rg/at + Q8_0 drafter), confidence-based drafting,
 # CPU-lane auto-tuning, and thinking-off streaming fix (0018-0021 rebased on top for 3-GPU HIP mailbox,
 # parallel/super-chunk prefill, Wave32 IQ GEMV, peer look-ahead, and multi-GPU KV lending/streaming).
 # v1.1.78 (full GLM-5.3 FFN-width fix upstream as 3f63499 = our 0016/PR #1191; GLM CPU-lane pinning default on 2-socket hosts;
 # #1182 shard mappings dropped after load). v1.1.75: GLM same-answers default - we set MAYA_GLM_SAME_ANSWERS=0.
-ARG MAYA_REF=ecda34a84d511afac9f03cecb7d011bd519fd714
+ARG MAYA_REF=4c85ea5bbf54067dc843367c353196f130d0de7c
 ARG ROCM_TARBALL=https://rocm.nightlies.amd.com/tarball-multi-arch/therock-dist-linux-gfx110X-all-10.0.0a20260730.tar.gz
 # the ggml maya.py's setup pins (third_party/llama.cpp)
 ARG LLAMA_CPP_COMMIT=3cf03257f219afbe7334045ff7c6a06ac68c627d

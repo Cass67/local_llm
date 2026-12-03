@@ -9,12 +9,13 @@ before -> after as that change's gain. The figures do not chain into one number.
 
 ## Live now
 
-**Model (2026-12-02, degraded 3-card host):** `maya-ik2-small` (Inkling-2-Small IQ2_XXS-mix, `maya-ik2`) profile
-`default` on cluster `0663b08f`, port 8088 (and router `:3200`), ctx **262144 (256K, resident FP8 KV + `IK2_LEND`)**, **3x** RX 7900 XT (05:00.0, a3:00.0,
-a6:00.0; `maya_gpus: [1, 2, 0]`). Slot1 + Slot2 (CPU1 ports 1/2) dead, Sabrent (`/mnt/hfcache`, `/mnt/spare`) out of
-the box, so DS4 Q4 huihui cannot load (its pack reads `dspark.bin` and `wo_b-huihui-official.bin` from `/mnt/hfcache`)
-and every HF-cache model is unavailable. `maya-glm53-flash-q4xl-huihui` (`3card`), `maya-glm53-xs`,
-`maya-dsv41-q4xl-huihui`, and `maya-hy4-flash-q4km` are configured but stopped.
+**Model (2026-12-03, degraded 3-card host):** `maya-dsv41-q4xl-huihui` (DeepSeek-V4.1-Flash UD-Q4_K_XL huihui,
+`maya-ds4`) profile `3card` on cluster `0663b08f`, port 8088 (and router `:3200`), ctx 524288, image
+`local-llm-runner-maya:latest` = `:v1.1.93-ik2` (`a5342270`), **3x** RX 7900 XT (07:00.0, a3:00.0, a6:00.0;
+`maya_gpus: [1, 2, 0]`), VRAM 99/99/97%, decode 25-29 tok/s on short code prompts (drafts ~80% accepted).
+Slot1 (00:01.1) dead; the Sabrent (Slot3, 00:1c.4, `/mnt/hfcache` + `/mnt/spare`) and the P3600 (Slot2, 00:02.3,
+`/mnt/models`) are back after a cold power-off. `maya-ik2-small` (`default`), `maya-glm53-flash-q4xl-huihui` (`3card`),
+`maya-glm53-xs` and `maya-hy4-flash-q4km` are configured but stopped.
 
 **Inkling-2-Small args/env:** `--model /mnt/models/Inkling-2-Small/Inkling-2-Small-IQ2_XXS-mix-00001-of-00004.gguf --max-context 262144 --gpus 3 --drafting off`; vision: CPU `maya-vision` (`inkling2v_patch.py`) + `/mnt/models/Inkling-2-Small/mmproj-Inkling-2-Small-F16.gguf` (no `"model"` key in `vision` config);
 env `IK2_KV=fp8`, `IK2_WARM=/opt/maya/src/data/expert-profile-ik2small.bin`,
@@ -28,8 +29,8 @@ env `MAYA_GLM_RESERVE_MB=512`, `MAYA_GLM_RAM_HEADROOM_GB=16`, `MAYA_GLM_PREFILL_
 `MAYA_GLM_SPLIT_CARDS=19.89:800,19.89:800,19.89:800,19.89:800` (real bandwidth for the split search; HIP reads 100 GB/s),
 `MAYA_GLM_SPLIT_LOG=1`, `MAYA_GLM_SAME_ANSWERS=0` (v1.1.75's fixed draft length / no lane re-plan off), `MAYA_GLM_ROW_HALVES=1` (RAM-tier expert rows split per socket, patch 0017); temp 1.0 / top_p 0.95, effort high. Split auto -> 22/16/20/20.
 
-**Image:** `local-llm-runner-maya:latest` = `:v1.1.91-ik2` (`2fa75515`): Maya v1.1.91 (`ecda34a8`) + `inkling2v_patch.py` in `maya-vision` + patches in
-`runner/maya/patches` (rebased onto `v1.1.91`; ML4 families need image `:v1.1.56-ra906`):
+**Image:** `local-llm-runner-maya:latest` = `:v1.1.93-ik2` (`a5342270`): Maya v1.1.93 (`4c85ea5b`) + `inkling2v_patch.py` in `maya-vision` + patches in
+`runner/maya/patches` (rebased onto `v1.1.93`; ML4 families need image `:v1.1.56-ra906`):
 - 0013: DS4 CPU-lane read-ahead (engine branch `ds4-decode-graph` a08d45e on Cass67/project-maya).
 - 0016 dropped at v1.1.78: the glm-dsa FFN-width fix is upstream (3f63499, #1200, our PR #1191).
 - 0017: `MAYA_GLM_ROW_HALVES` on HIP (the 7900 XT reports no `CanUseHostPointerForRegisteredMem`; the patch checks the mapping instead).
@@ -79,6 +80,24 @@ DS4 (stopped) prefill ~375 tok/s at 40K warm, ~525 -> ~440 tok/s per chunk acros
 backed by 13.9 GB of pinned RAM. Indexer keys remain in VRAM. The GPU expert pools total 55.5 GiB.
 
 ## Log
+
+### 2026-12-03 Maya v1.1.93 (`4c85ea5b`) live with `maya-dsv41-q4xl-huihui` `3card`; cluster `0663b08f` remapped 05:00.0 -> 07:00.0
+
+- What: host booted with the P3600 and the Sabrent both detected but with no PCIe link (`/mnt/models`, `/mnt/hfcache`, `/mnt/spare`
+  unmounted, `maya-ik2-small` restart-looping on a missing tokenizer); a software retrain, a Gen1 target and a remove/rescan
+  did not bring the links up, and a cold power-off did. Port 2 enumerating moved the Slot4 card from bus 05 to 07, so
+  mgmt `/state/runs/clusters/0663b08f.json` `gpu_pci_ids` went 05:00.0 -> 07:00.0 (runtime-only: no repo seed; backup
+  `0663b08f.json.bak-20261203`). Then `MAYA_REF` -> v1.1.93 in `runner/maya/Dockerfile`, `0018` rebased over upstream's
+  Windows `IK2_SPLIT_EARLY` guards (#1320: HIP `return false` in `split_lane_ok` dropped as before, `pfx_reserve` takes
+  `max(T_sup, Tm)` in both branches), built `:v1.1.93-ik2` with `scripts/build-runner.sh` from a clean copy
+  (`~/scratch/build-v1193`, the ubt26 checkout has drifted), `latest` retagged, cluster `0663b08f` started on
+  `maya-dsv41-q4xl-huihui` `3card`.
+- Why: user asked for DS4 on the latest Maya. v1.1.92/93 hold no DS4 changes (GLM, Intel Arc, Windows and #1466 startup-500 fixes).
+- Effect: `restarts=0`, VRAM 99/99/97%, `:8088` and router `:3200` healthy, two code prompts correct at 25.2 / 28.7 tok/s
+  decode (v1.1.91 same profile minutes earlier: 'pong' check OK). Not benched against v1.1.91.
+- Rollback: `docker tag local-llm-runner-maya:before-v1.1.93-20261203 local-llm-runner-maya:latest` + restart cluster
+  `0663b08f`; revert this commit's `runner/maya` changes.
+- Commit: this commit.
 
 ### 2026-12-02 Live `maya-ik2-small` set `IK2_SUP=4096` for 256K resident KV prefill
 
