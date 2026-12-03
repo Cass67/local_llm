@@ -81,6 +81,17 @@ backed by 13.9 GB of pinned RAM. Indexer keys remain in VRAM. The GPU expert poo
 
 ## Log
 
+### 2026-12-03 AppArmor `who` profile: allow name-service lookups
+
+- What: new `/etc/apparmor.d/local/who` = `include <abstractions/nameservice>`, profile reloaded
+  (`apparmor_parser -r /etc/apparmor.d/who`).
+- Why: `apparmor 5.0.2-0ubuntu1~26.04.1` ships an enforcing `who` profile without name-service access, so `who`
+  (uutils) was denied `/etc/passwd` + `/etc/nsswitch.conf` (~96 kernel audit lines / 30 min from some poller).
+- Effect: no `profile="who"` denials since the reload. `who` still lists no ssh sessions: 26.04 has no `/run/utmp` and
+  logind records no TTY for them (`who -a` shows the boot record). Writes stay denied by the stock profile.
+- Rollback: `sudo rm /etc/apparmor.d/local/who && sudo apparmor_parser -r /etc/apparmor.d/who`.
+- Commit: this commit.
+
 ### 2026-12-03 Maya v1.1.93 (`4c85ea5b`) live with `maya-dsv41-q4xl-huihui` `3card`; cluster `0663b08f` remapped 05:00.0 -> 07:00.0
 
 - What: host booted with the P3600 and the Sabrent both detected but with no PCIe link (`/mnt/models`, `/mnt/hfcache`, `/mnt/spare`
