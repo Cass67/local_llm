@@ -80,9 +80,10 @@ backed by 13.9 GB of pinned RAM. Indexer keys remain in VRAM. The GPU expert poo
   `strata-ista-iq3s` (state `profiles.json` + `runs/accepted`, repo seeds). Moved 10 empty HF cache stubs (only
   `refs/main`) to `~/scratch/hf-stubs-20261211`. ubt26 checkout drift stashed (`git stash list`: `drift-20261211`).
 - Why: every Maya/Strata row showed "not downloaded": the accepted JSONs carry no path, and mgmt only mounted the HF cache.
-- Effect: Models page lists 12 families, all downloaded. mgmt container recreated; runner untouched.
+- Effect: Models page lists 13 families, all downloaded. mgmt container recreated (UI deps upgraded in b24b69c,
+  bundle rebuilt on host); DS4 runner on `0663b08f` untouched.
 - Rollback: state backups `~/.local/share/local_llm/profiles.json.bak-20261211-models` and
-  `runs/accepted.bak-20261211-models/`; revert the commit and `docker compose up -d --build --no-deps local-llm-mgmt`.
+  `runs/accepted.bak-20261211-models/`; `docker tag local-llm-mgmt:before-20261211-models local-llm-mgmt:latest` + `docker compose up -d --no-deps local-llm-mgmt`.
 
 ### 2026-12-03 AppArmor `who` profile: allow name-service lookups
 
