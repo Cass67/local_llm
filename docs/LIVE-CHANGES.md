@@ -71,6 +71,19 @@ backed by 13.9 GB of pinned RAM. Indexer keys remain in VRAM. The GPU expert poo
 
 ## Log
 
+### 2026-12-11 Retired low-bit DS4 families; deleted XS + ISTA weights
+
+- What: removed `maya-dsv41-flash-xs`, `maya-dsv41-flash-xs-huihui`, `maya-dsv41-ista-iq2xxs`,
+  `maya-dsv41-ista-huihui` (state `profiles.json` + `runs/accepted`, repo seeds). Deleted
+  `/mnt/hfcache/maya/dsv41-ista/` and from `/mnt/hfcache/maya/dsv41/`: the Maya-XS IQ1_S shards, `Maya-XS/maya-ds4*`
+  packs, `Maya-XS/wo_b-huihui-abl.bin`, `huihui-maya/`, the Engram IQ4_NL stub. ~255 GB freed.
+- Kept: `dsv41/dspark/dspark.bin` and `dsv41/Maya-XS/wo_b-huihui-official.bin` -- the live Q4 pack's `tensors.txt`
+  names both by absolute path.
+- Why: Q4 huihui (`maya-dsv41-q4xl-huihui`) replaced the low-bit bake-off variants; one DS4 entry on the Models page.
+- Effect: Models page lists 9 families. DS4 runner on `0663b08f` untouched.
+- Rollback: families from `~/.local/share/local_llm/profiles.json.bak-20261211-ds4` and
+  `runs/accepted.bak-20261211-ds4/`; weights need a re-download + repack (not reversible on disk).
+
 ### 2026-12-11 Models page: real on-disk status for Maya/Strata; dead families retired
 
 - What: `routes/models.py` `_is_downloaded` now falls back to the host paths in the family profile's
