@@ -46,7 +46,7 @@ def _snapshot_files() -> set[tuple[str, str]]:
     return result
 
 
-def _is_downloaded(data: dict, cached: set[tuple[str, str]]) -> bool:
+def _is_downloaded(data: dict, cached: set[tuple[str, str]], profile_cfg: dict) -> bool:
     if data.get("model_path") or data.get("path"):
         return Path(str(data.get("model_path") or data.get("path"))).exists()
     repo = data.get("hf_repo") or data.get("repo")
@@ -54,7 +54,15 @@ def _is_downloaded(data: dict, cached: set[tuple[str, str]]) -> bool:
     if repo and filename:
         repo_dir = f"models--{str(repo).replace('/', '--')}"
         return (repo_dir, filename) in cached
-    return False
+    # Maya/Strata families name their weights only in the profile args. Paths under /opt
+    # live inside the runner image, so only host paths count.
+    args = profile_cfg.get("maya_args", []) + profile_cfg.get("strata_args", [])
+    paths = [
+        a
+        for a in args
+        if isinstance(a, str) and a.startswith("/") and not a.startswith("/opt/")
+    ]
+    return bool(paths) and all(Path(p).exists() for p in paths)
 
 
 def _read_accepted_models() -> list[ModelInfo]:
@@ -63,6 +71,10 @@ def _read_accepted_models() -> list[ModelInfo]:
         return models
 
     cached = _snapshot_files()
+    try:
+        profiles = json.loads(config.PROFILES_CONFIG.read_text())
+    except (OSError, json.JSONDecodeError):
+        profiles = {}
     for path in sorted(config.ACCEPTED_DIR.glob("*.json")):
         if path.name == "default.json":
             continue
@@ -86,24 +98,19 @@ def _read_accepted_models() -> list[ModelInfo]:
             tensor_split=config_data.get("tensor_split"),
         )
 
-        downloaded = _is_downloaded(data, cached)
-
         # Profile is authoritative — prefer its context over the accepted model JSON
-        context = None
-        try:
-            profiles = json.loads(config.PROFILES_CONFIG.read_text())
-            fam_data = profiles.get("families", {}).get(str(family), {})
-            fam_profiles = fam_data.get("profiles", {})
-            profile_name = str(data.get("profile", "reliable"))
-            # The accepted JSON can name a profile the family no longer defines
-            # (e.g. renamed to "rccl"); fall back to the family default rather
-            # than reporting the stale context from the accepted JSON.
-            if profile_name not in fam_profiles:
-                profile_name = str(fam_data.get("default", profile_name))
-            profile_cfg = fam_profiles.get(profile_name, {})
-            context = profile_cfg.get("context")
-        except (OSError, json.JSONDecodeError, AttributeError):
-            pass
+        fam_data = profiles.get("families", {}).get(str(family), {})
+        fam_profiles = fam_data.get("profiles", {})
+        profile_name = str(data.get("profile", "reliable"))
+        # The accepted JSON can name a profile the family no longer defines
+        # (e.g. renamed to "rccl"); fall back to the family default rather
+        # than reporting the stale context from the accepted JSON.
+        if profile_name not in fam_profiles:
+            profile_name = str(fam_data.get("default", profile_name))
+        profile_cfg = fam_profiles.get(profile_name, {})
+        context = profile_cfg.get("context")
+        downloaded = _is_downloaded(data, cached, profile_cfg)
+
         if context is None:
             context = data.get("context")
 

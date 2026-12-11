@@ -14,8 +14,7 @@ before -> after as that change's gain. The figures do not chain into one number.
 `local-llm-runner-maya:latest` = `:v1.1.93-ik2` (`a5342270`), **3x** RX 7900 XT (07:00.0, a3:00.0, a6:00.0;
 `maya_gpus: [1, 2, 0]`), VRAM 99/99/97%, decode 25-29 tok/s on short code prompts (drafts ~80% accepted).
 Slot1 (00:01.1) dead; the Sabrent (Slot3, 00:1c.4, `/mnt/hfcache` + `/mnt/spare`) and the P3600 (Slot2, 00:02.3,
-`/mnt/models`) are back after a cold power-off. `maya-ik2-small` (`default`), `maya-glm53-flash-q4xl-huihui` (`3card`),
-`maya-glm53-xs` and `maya-hy4-flash-q4km` are configured but stopped.
+`/mnt/models`) are back after a cold power-off. `maya-ik2-small` (`default`) and `maya-glm53-flash-q4xl-huihui` (`3card`) are configured but stopped.
 
 **Inkling-2-Small args/env:** `--model /mnt/models/Inkling-2-Small/Inkling-2-Small-IQ2_XXS-mix-00001-of-00004.gguf --max-context 262144 --gpus 3 --drafting off`; vision: CPU `maya-vision` (`inkling2v_patch.py`) + `/mnt/models/Inkling-2-Small/mmproj-Inkling-2-Small-F16.gguf` (no `"model"` key in `vision` config);
 env `IK2_KV=fp8`, `IK2_WARM=/opt/maya/src/data/expert-profile-ik2small.bin`,
@@ -24,13 +23,8 @@ env `IK2_KV=fp8`, `IK2_WARM=/opt/maya/src/data/expert-profile-ik2small.bin`,
 `IK2_ROOM_MB=768`, `IK2_ROOM1_MB=512`, `IK2_ATTN_RDNA=1`, `IK2_PFX=1`, `IK2_SUP=4096`, `IK2_PEER_DIRECT_SIGNAL=1`, `IK2_AHEAD=8`;
 temp 1.0 / top_p 0.95, effort high. All 8 full-attention FP8 KV visits stay resident in GPU 0 VRAM (`~4.55 GiB`) with `IK2_LEND` lending unused KV tail to hot experts (eliminating PCIe KV streaming at deep context); VRAM `19.78 / 19.93 / 19.93 GiB` × 3, `0 ms` KFD evictions.
 
-**GLM-5.3 args:** `--glm-pack /mnt/models/maya-glm53/Maya-XS/pack --expert-cache auto --prefill 4096 --kv-streaming on --kv-resident 32768`;
-env `MAYA_GLM_RESERVE_MB=512`, `MAYA_GLM_RAM_HEADROOM_GB=16`, `MAYA_GLM_PREFILL_SUB=1024`, `MAYA_GLM_PREFILL_MB=4096`,
-`MAYA_GLM_SPLIT_CARDS=19.89:800,19.89:800,19.89:800,19.89:800` (real bandwidth for the split search; HIP reads 100 GB/s),
-`MAYA_GLM_SPLIT_LOG=1`, `MAYA_GLM_SAME_ANSWERS=0` (v1.1.75's fixed draft length / no lane re-plan off), `MAYA_GLM_ROW_HALVES=1` (RAM-tier expert rows split per socket, patch 0017); temp 1.0 / top_p 0.95, effort high. Split auto -> 22/16/20/20.
-
 **Image:** `local-llm-runner-maya:latest` = `:v1.1.93-ik2` (`a5342270`): Maya v1.1.93 (`4c85ea5b`) + `inkling2v_patch.py` in `maya-vision` + patches in
-`runner/maya/patches` (rebased onto `v1.1.93`; ML4 families need image `:v1.1.56-ra906`):
+`runner/maya/patches` (rebased onto `v1.1.93`):
 - 0013: DS4 CPU-lane read-ahead (engine branch `ds4-decode-graph` a08d45e on Cass67/project-maya).
 - 0016 dropped at v1.1.78: the glm-dsa FFN-width fix is upstream (3f63499, #1200, our PR #1191).
 - 0017: `MAYA_GLM_ROW_HALVES` on HIP (the 7900 XT reports no `CanUseHostPointerForRegisteredMem`; the patch checks the mapping instead).
@@ -39,10 +33,6 @@ env `MAYA_GLM_RESERVE_MB=512`, `MAYA_GLM_RAM_HEADROOM_GB=16`, `MAYA_GLM_PREFILL_
 - 0020: `maya-ik2` single-stream peer look-ahead on `T.s` (coherent 128-byte host-mapped `g_ahead.top` broadcast, HIP default `IK2_PEER_AHEAD_CAP=2`, `=0` disables) + GPU 0 look-ahead `off_fetch_copy` grid cap (HIP default `IK2_AHEAD_BLOCKS=24`, `=0` reverts to `2*sms`; upstream PR [#1470](https://github.com/mw00/project-maya/pull/1470)). Deadlock-free with `IK2_PEER_DIRECT_SIGNAL=1`, bit-identical (`270/448 = 60.27%`), `+2.2%` (`15.38 -> 15.72 tok/s`, `−1.41 ms/tok`) on deterministic 448-token `IK2_HOT=0` A/B.
 - 0021: `maya-ik2` multi-GPU KV lending (`IK2_LEND` lends GPU 0's unused KV buffer tail to GPU 0's own uncached misses, skipping `g_held`/`g_fby`/`g_mpart.on`: `+526` extra experts at 256K, GPU 0 fetch `87.7 -> 49.7 MiB/tok`, `14.89 -> 15.73 tok/s` = **+5.6%**, bit-identical) + multi-GPU `--kv-streaming` unlock + `kv_swing()` in `forward_prefill_sup()` + opt-in `IK2_LANE=1` alongside `--kv-streaming` (upstream PR [#1482](https://github.com/mw00/project-maya/pull/1482); `512K` ctx loads with 7/8 full-attention visits in RAM and `1,187` GPU 0 experts, `15.23 tok/s` CLI / `16.5 tok/s` live, `13.66 tok/s` with `IK2_LANE=1` at 512K).
 - 0015 dropped: maya-hy4 on HIP is upstream since v1.1.68. 0014 dropped: #906 is upstream (c89ebef).
-
-**Hy4 args:** `--pack /mnt/models/angelslim-hy4-flash/maya-hy4 --max-context 524288 --tp 0 --mtp --chunk 2048
---profile-out <pack>/expert-profile.bin` (layer split - TP needs every expert in VRAM; 50% of routed experts in VRAM,
-rest on the CPU lane), sampling temp 0.9 / top_p 1.0, effort high. No `HY4_*` env; DS4's switches do not apply.
 
 **DS4 args:** `--pack /mnt/models/unsloth-dsv41/UD-Q4_K_XL/maya-ds4 --tp 4 --reserve-mib 512 --vision on --dspark on
 --mmap-experts off --experts 6 --prefill-chunk 16384`
@@ -80,6 +70,19 @@ DS4 (stopped) prefill ~375 tok/s at 40K warm, ~525 -> ~440 tok/s per chunk acros
 backed by 13.9 GB of pinned RAM. Indexer keys remain in VRAM. The GPU expert pools total 55.5 GiB.
 
 ## Log
+
+### 2026-12-11 Models page: real on-disk status for Maya/Strata; dead families retired
+
+- What: `routes/models.py` `_is_downloaded` now falls back to the host paths in the family profile's
+  `maya_args`/`strata_args` (all must exist; `/opt/...` paths are in-image and skipped). mgmt mounts `/mnt/models`,
+  `/mnt/hfcache` and `/mnt/spare/build/strata-data` read-only at their host paths. Retired families whose weights are
+  gone: `maya-ml4-q4xl`, `maya-ml4-q2kxl`, `maya-hy4-flash-q4km`, `maya-glm53-xs`, `strata-atomicchat-ad427`,
+  `strata-ista-iq3s` (state `profiles.json` + `runs/accepted`, repo seeds). Moved 10 empty HF cache stubs (only
+  `refs/main`) to `~/scratch/hf-stubs-20261211`. ubt26 checkout drift stashed (`git stash list`: `drift-20261211`).
+- Why: every Maya/Strata row showed "not downloaded": the accepted JSONs carry no path, and mgmt only mounted the HF cache.
+- Effect: Models page lists 12 families, all downloaded. mgmt container recreated; runner untouched.
+- Rollback: state backups `~/.local/share/local_llm/profiles.json.bak-20261211-models` and
+  `runs/accepted.bak-20261211-models/`; revert the commit and `docker compose up -d --build --no-deps local-llm-mgmt`.
 
 ### 2026-12-03 AppArmor `who` profile: allow name-service lookups
 

@@ -39,7 +39,8 @@ def temp_state(tmp_path, monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_list_models_returns_accepted_models(temp_state):
+@pytest.mark.usefixtures("temp_state")
+async def test_list_models_returns_accepted_models():
     from backend.main import app
 
     transport = ASGITransport(app=app)
@@ -73,3 +74,21 @@ async def test_list_models_empty_returns_empty_list(tmp_path, monkeypatch):
     assert response.status_code == 200
     data = response.json()
     assert data["models"] == []
+
+
+def test_maya_downloaded_from_profile_args(tmp_path):
+    from backend.routes.models import _is_downloaded
+
+    pack = tmp_path / "pack"
+    pack.mkdir()
+    ok = {
+        "maya_args": ["--pack", str(pack), "--tp", "4"],
+        "maya_env": {"X": "/opt/x.bin"},
+    }
+    gone = {
+        "maya_args": ["--pack", str(pack), "--draft", str(tmp_path / "missing.gguf")]
+    }
+    assert _is_downloaded({}, set(), ok)
+    assert not _is_downloaded({}, set(), gone)
+    assert not _is_downloaded({}, set(), {"strata_args": ["--pack", "/opt/strata/x"]})
+    assert not _is_downloaded({}, set(), {})
