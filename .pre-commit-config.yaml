@@ -278,11 +278,17 @@ repos:
       - id: semgrep
         name: semgrep (SAST)
         entry: >-
-          bash -lc 'cfg=p/default; for c in .semgrep.yml .semgrep.yaml; do if [
-          -e "$c" ]; then cfg=$c; break; fi; done; base=(); if git rev-parse -q
-          --verify HEAD >/dev/null; then base=(--baseline-commit HEAD); fi;
-          semgrep scan --config "$cfg" --error --metrics off --quiet
-          --disable-version-check "${base[@]}" "$@"' --
+          bash -lc 'cfg=""; for c in .semgrep.yml .semgrep.yaml; do if [ -e
+          "$c" ]; then cfg=$c; break; fi; done; if [ -z "$cfg" ]; then
+          cache="${XDG_CACHE_HOME:-$HOME/.cache}/semgrep-p-default.yml";
+          mkdir -p "$(dirname "$cache")"; if [ ! -s "$cache" ] || [ -n "$(find
+          "$cache" -mtime +0 2>/dev/null)" ]; then curl -fsSL --max-time 20
+          https://semgrep.dev/c/p/default -o "$cache.tmp" && mv "$cache.tmp"
+          "$cache" || rm -f "$cache.tmp"; fi; [ -s "$cache" ] && cfg="$cache" ||
+          cfg="p/default"; fi; base=(); if git rev-parse -q --verify HEAD
+          >/dev/null; then base=(--baseline-commit HEAD); fi; semgrep scan
+          --config "$cfg" --error --metrics off --quiet --disable-version-check
+          "${base[@]}" "$@"' --
         language: system
         types_or: [
           python, go, javascript, jsx, ts, tsx, shell, c, c++, rust, swift,
