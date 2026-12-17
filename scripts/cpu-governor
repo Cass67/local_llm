@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+set -euo pipefail
+gov="${1:-performance}"
+for f in /sys/devices/system/cpu/cpu*/cpufreq/scaling_governor; do
+  [ -w "$f" ] && printf '%s\n' "$gov" > "$f"
+done

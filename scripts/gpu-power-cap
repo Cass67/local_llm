@@ -3,16 +3,30 @@
 # allows; the Gigabytes floor at 253W (power1_cap_min = default - 10%), and a
 # write below the floor returns EIO with the old cap left in place, so clamp.
 # Going lower needs a kernel patch to smu_v13_0_0_get_power_limit.
-set -eu
+# At boot the SMU returns EBUSY for a while, so retry each card until the cap reads back.
+set -u
 
 CAP_W=${CAP_W:-238}
+rc=0
 
 for f in /sys/class/drm/card[0-9]/device/hwmon/hwmon*/power1_cap; do
     [ -e "$f" ] || continue
-    want=$((CAP_W * 1000000))
-    floor=$(cat "${f}_min")
-    [ "$want" -lt "$floor" ] && want=$floor
-    echo "$want" > "$f" || true
     pci=$(basename "$(readlink -f "${f%/hwmon/*}")")
-    echo "$pci cap=$(($(cat "$f") / 1000000))W (asked $((want / 1000000))W)"
+    ok=
+    for _ in $(seq 60); do
+        if floor=$(cat "${f}_min" 2>/dev/null); then
+            want=$((CAP_W * 1000000))
+            [ "$want" -lt "$floor" ] && want=$floor
+            echo "$want" > "$f" 2>/dev/null
+            [ "$(cat "$f" 2>/dev/null)" = "$want" ] && ok=1 && break
+        fi
+        sleep 1
+    done
+    if [ -n "$ok" ]; then
+        echo "$pci cap=$((want / 1000000))W"
+    else
+        echo "$pci ERROR cap not applied, reads $(cat "$f" 2>/dev/null)" >&2
+        rc=1
+    fi
 done
+exit $rc

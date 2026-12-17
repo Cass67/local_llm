@@ -1,0 +1,12 @@
+{
+  "family": "maya-dsv41-1214-heabsy",
+  "alias": "maya-dsv41-1214-heabsy",
+  "model_name": "DeepSeek-V4.1-Flash-1214 heabsy Uncensored MXFP4 + IQ4_NL Engram (Maya)",
+  "profile": "default",
+  "context": 524288,
+  "reasoning": true,
+  "config": {
+    "backend": "maya",
+    "ctx": 524288
+  }
+}

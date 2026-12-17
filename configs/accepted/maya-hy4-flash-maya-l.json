@@ -1,0 +1,12 @@
+{
+  "family": "maya-hy4-flash-maya-l",
+  "alias": "maya-hy4-flash-maya-l",
+  "model_name": "Hy4-Flash Maya-L IQ4_XS (Maya maya-hy4)",
+  "profile": "3card",
+  "context": 524288,
+  "reasoning": true,
+  "config": {
+    "backend": "maya",
+    "ctx": 524288
+  }
+}

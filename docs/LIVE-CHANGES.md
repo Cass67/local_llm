@@ -9,12 +9,9 @@ before -> after as that change's gain. The figures do not chain into one number.
 
 ## Live now
 
-**Model (2026-12-03, degraded 3-card host):** `maya-dsv41-q4xl-huihui` (DeepSeek-V4.1-Flash UD-Q4_K_XL huihui,
-`maya-ds4`) profile `3card` on cluster `0663b08f`, port 8088 (and router `:3200`), ctx 524288, image
-`local-llm-runner-maya:latest` = `:v1.1.93-ik2` (`a5342270`), **3x** RX 7900 XT (07:00.0, a3:00.0, a6:00.0;
-`maya_gpus: [1, 2, 0]`), VRAM 99/99/97%, decode 25-29 tok/s on short code prompts (drafts ~80% accepted).
-Slot1 (00:01.1) dead; the Sabrent (Slot3, 00:1c.4, `/mnt/hfcache` + `/mnt/spare`) and the P3600 (Slot2, 00:02.3,
-`/mnt/models`) are back after a cold power-off. `maya-ik2-small` (`default`) and `maya-glm53-flash-q4xl-huihui` (`3card`) are configured but stopped.
+**Model (2026-12-17, Maya v1.2.21 + ROCm 10.4.0a20261217):** `maya-dsv41-1214-heabsy` (`heabsy/DeepSeek-V4.1-Flash-1214-Uncensored-GGUF` `MXFP4` shards 1–7 + `unsloth/DeepSeek-V4.1-Flash-1214-GGUF` `engram-IQ4_NL` + `heabsy` `dspark-BF16` + `peasantsmith` 1214 `vision`, `maya-ds4`) profile `default` on cluster `0663b08f`, port 8088 (and router `:3200`), ctx 524288 (`--tp 4`, `--reserve-mib 1024`, `--dspark on`, `--vision on`, `--experts 6`, `--prefill-chunk 16384`, `MAYA_DS4_DRAFT_DEV=1,2,3`, `MAYA_DS4_HC_MSN=0`), image `local-llm-runner-maya:latest` = `:v1.2.21-rocm104` (`95ad45de05cf`), **4x** RX 7900 XT (05:00.0, 08:00.0, a3:00.0, a6:00.0 — all 4 at full PCIe Gen3 x16, symmetric 2 per socket, 13.5–13.6 GB/s links; `maya_gpus: [0, 1, 2, 3]`), `2885 / 2916 / 2916 / 2916` experts in VRAM (`1874 / 962 / 962 / 962 MiB` free in `maya-ds4`), 12,766 CPU-lane experts in 2-socket NUMA RAM (`240.0 GB`), warm short-code decode **117.3 tok/s** (`94.8%` cache hit, `performance` governor; `61.8 tok/s` at `78.9%` hit on `schedutil`), `input_modalities: ["text", "image"]`. Both NVMe drives mounted: Intel P3600 (00:01.1, Gen3 x4, `/mnt/models`, 29 GB free) and Sabrent (00:1c.4, Gen2 x4, `/mnt/hfcache` + `/mnt/spare`). `maya-hy4-flash-maya-l`, `maya-dsv41-q4xl-huihui`, `maya-ik2-small`, and `maya-glm53-flash-q4xl-huihui` are configured but stopped.
+
+**Hy4-Flash Maya-L args:** `--pack /mnt/models/hy4-flash-maya-l/maya-hy4 --max-context 524288 --kv q8 --tp auto --mtp --vision on --chunk 2048 --profile-out /mnt/models/hy4-flash-maya-l/maya-hy4/expert-profile.bin` (`3card`: `maya_gpus: [1, 2, 0]`; `default` 4-card ready: `maya_gpus: [0, 1, 2, 3]`); temp 0.9 / top_p 1.0, effort high.
 
 **Inkling-2-Small args/env:** `--model /mnt/models/Inkling-2-Small/Inkling-2-Small-IQ2_XXS-mix-00001-of-00004.gguf --max-context 262144 --gpus 3 --drafting off`; vision: CPU `maya-vision` (`inkling2v_patch.py`) + `/mnt/models/Inkling-2-Small/mmproj-Inkling-2-Small-F16.gguf` (no `"model"` key in `vision` config);
 env `IK2_KV=fp8`, `IK2_WARM=/opt/maya/src/data/expert-profile-ik2small.bin`,
@@ -23,31 +20,26 @@ env `IK2_KV=fp8`, `IK2_WARM=/opt/maya/src/data/expert-profile-ik2small.bin`,
 `IK2_ROOM_MB=768`, `IK2_ROOM1_MB=512`, `IK2_ATTN_RDNA=1`, `IK2_PFX=1`, `IK2_SUP=4096`, `IK2_PEER_DIRECT_SIGNAL=1`, `IK2_AHEAD=8`;
 temp 1.0 / top_p 0.95, effort high. All 8 full-attention FP8 KV visits stay resident in GPU 0 VRAM (`~4.55 GiB`) with `IK2_LEND` lending unused KV tail to hot experts (eliminating PCIe KV streaming at deep context); VRAM `19.78 / 19.93 / 19.93 GiB` × 3, `0 ms` KFD evictions.
 
-**Image:** `local-llm-runner-maya:latest` = `:v1.1.93-ik2` (`a5342270`): Maya v1.1.93 (`4c85ea5b`) + `inkling2v_patch.py` in `maya-vision` + patches in
-`runner/maya/patches` (rebased onto `v1.1.93`):
-- 0013: DS4 CPU-lane read-ahead (engine branch `ds4-decode-graph` a08d45e on Cass67/project-maya).
-- 0016 dropped at v1.1.78: the glm-dsa FFN-width fix is upstream (3f63499, #1200, our PR #1191).
+**Image:** `local-llm-runner-maya:latest` = `:v1.2.21-rocm104` (`95ad45de05cf`): Maya v1.2.21 (`e625ac9a`) + TheRock ROCm `10.4.0a20261217` (hipBLASLt `1.5.1`) + `inkling2v_patch.py` in `maya-vision` + patches in
+`runner/maya/patches` (cleanly applied to `v1.2.21`):
+- 0013: DS4 CPU-lane read-ahead.
 - 0017: `MAYA_GLM_ROW_HALVES` on HIP (the 7900 XT reports no `CanUseHostPointerForRegisteredMem`; the patch checks the mapping instead).
-- 0018: `maya-ik2` HIP multi-GPU perf — coherent host-mapped mailbox (`IK2_PEER_DIRECT_SIGNAL=1`, upstream PR [#1453](https://github.com/mw00/project-maya/pull/1453)), 3-GPU parallel + super-chunk prefill (`IK2_PFX=1`, `W.T_sup=4096` on 20 GiB cards, RDNA MoE prompt guard `!px && !p1`, PR [#1454](https://github.com/mw00/project-maya/pull/1454)), split CPU lane opt-in (PR [#1455](https://github.com/mw00/project-maya/pull/1455)), and local-only `IK2_SKIP` (default 0/off). Linux `MPOL_LOCAL` AutoNUMA opt-out filed as PR [#1456](https://github.com/mw00/project-maya/pull/1456). See `docs/INKLING2-RDNA3.md` for full benchmarks and next optimization targets.
-- 0019: `maya-ik2` Wave32-native RDNA 3 (`gfx1100`) IQ expert GEMV kernels (`experts_rdna_iq_gu_kernel` for `IQ2_XXS`/`IQ2_XS`/`IQ3_XXS`, `experts_rdna_iq_down_kernel` for `IQ1_S`/`IQ1_M`/`IQ2_XXS`/`IQ2_XS`/`IQ3_XXS` using LDS grid tables + `v_dot2_f32_f16` + `v_perm_b32`, plus `__HIP_DEVICE_COMPILE__` fix on `iq*_grid_at`/`iq_signs8`; `IK2_IQ_FAST=0` disables; upstream PR [#1465](https://github.com/mw00/project-maya/pull/1465)). 2.0–2.9× faster expert GEMV (`8.31 -> 3.47 ms/tok` at 4/8 active), −5.37 ms/tok on 3× RX 7900 XT, lossless (`KL 0.0040`, `PPL 5.246`).
-- 0020: `maya-ik2` single-stream peer look-ahead on `T.s` (coherent 128-byte host-mapped `g_ahead.top` broadcast, HIP default `IK2_PEER_AHEAD_CAP=2`, `=0` disables) + GPU 0 look-ahead `off_fetch_copy` grid cap (HIP default `IK2_AHEAD_BLOCKS=24`, `=0` reverts to `2*sms`; upstream PR [#1470](https://github.com/mw00/project-maya/pull/1470)). Deadlock-free with `IK2_PEER_DIRECT_SIGNAL=1`, bit-identical (`270/448 = 60.27%`), `+2.2%` (`15.38 -> 15.72 tok/s`, `−1.41 ms/tok`) on deterministic 448-token `IK2_HOT=0` A/B.
-- 0021: `maya-ik2` multi-GPU KV lending (`IK2_LEND` lends GPU 0's unused KV buffer tail to GPU 0's own uncached misses, skipping `g_held`/`g_fby`/`g_mpart.on`: `+526` extra experts at 256K, GPU 0 fetch `87.7 -> 49.7 MiB/tok`, `14.89 -> 15.73 tok/s` = **+5.6%**, bit-identical) + multi-GPU `--kv-streaming` unlock + `kv_swing()` in `forward_prefill_sup()` + opt-in `IK2_LANE=1` alongside `--kv-streaming` (upstream PR [#1482](https://github.com/mw00/project-maya/pull/1482); `512K` ctx loads with 7/8 full-attention visits in RAM and `1,187` GPU 0 experts, `15.23 tok/s` CLI / `16.5 tok/s` live, `13.66 tok/s` with `IK2_LANE=1` at 512K).
-- 0015 dropped: maya-hy4 on HIP is upstream since v1.1.68. 0014 dropped: #906 is upstream (c89ebef).
+- 0018–0021 dropped at `v1.2.17`: upstreamed (`IK2_PEER_DIRECT_SIGNAL`, `IK2_PFX`, `IK2_IQ_FAST`, `IK2_LEND`).
+- 0016 dropped at v1.1.78, 0015 dropped at v1.1.70, 0014 dropped at v1.1.67.
 
-**DS4 args:** `--pack /mnt/models/unsloth-dsv41/UD-Q4_K_XL/maya-ds4 --tp 4 --reserve-mib 512 --vision on --dspark on
---mmap-experts off --experts 6 --prefill-chunk 16384`
+**DS4 args (`maya-dsv41-1214-heabsy`):** `--pack /mnt/models/heabsy-dsv41-1214/MXFP4/maya-ds4 --tp 4 --reserve-mib 1024 --vision on --dspark on --mmap-experts off --experts 6 --prefill-chunk 16384` (temp 1.0 / top_p 0.95, effort high).
 
 **DS4 env** (profile `default`, live state `~/.local/share/local_llm/profiles.json` on ubt26):
 
 | Group | Settings |
 |---|---|
 | Memory | `DS4_REQUIRE_ALL_RAM=1`, `DS4_ENGRAM_RAM=1` |
-| Prompt path | `DS4_FLOW_TP=1`, `DS4_INDEX_TC=1`, `MAYA_DS4_TP_BORROW=1`, `MAYA_DS4_YOCO_TP=1` |
+| Prompt path | `DS4_FLOW_TP=1`, `DS4_INDEX_TC=1`, `MAYA_DS4_TP_BORROW=1`, `MAYA_DS4_YOCO_TP=1`, `MAYA_DS4_PROMPT_FAST=1` |
 | Tensor-parallel layout | `DS4_TP_SHARES=off`, `MAYA_DS4_TP_GGUF_UNEVEN=1` |
-| Fusion and trimming | `MAYA_DS4_HC_FUSE=2`, `MAYA_DS4_ROUTE_FUSE=2`, `MAYA_DS4_DECODE_TRIM=15`, `MAYA_DS4_Q8_BATCH=1`, `MAYA_DS4_EXPERT_MMQ=1` |
+| Fusion and trimming | `MAYA_DS4_HC_FUSE=2`, `MAYA_DS4_HC_MSN=0`, `MAYA_DS4_X_EARLY=1`, `MAYA_DS4_ROUTE_FUSE=2`, `MAYA_DS4_DECODE_TRIM=15`, `MAYA_DS4_Q8_BATCH=1`, `MAYA_DS4_EXPERT_MMQ=1` |
 | All-reduce | `MAYA_DS4_AR2_DECODE=1`, `MAYA_DS4_FLOW_AR_DMA=1` |
 | Router | `MAYA_DS4_ROUTER_BF16=1`, `MAYA_DS4_ROUTER_CHECK=1` |
-| Drafter (DSpark) | `MAYA_DS4_DRAFT_DEV=0,1,2`, `MAYA_DS4_DRAFT_VRAM=32,32,32` |
+| Drafter (DSpark) | `MAYA_DS4_DRAFT_DEV=1,2,3`, `MAYA_DS4_DRAFT_VRAM=32,32,32` |
 | Slots | `MAYA_DS4_SLOT_KEEP=1` |
 | CPU lane | `MAYA_DS4_RAM_SKIP_W=0.16` (lossy), `MAYA_DS4_AHEAD_RAM=1`, `MAYA_DS4_LANE_PF=2` |
 
@@ -55,21 +47,100 @@ temp 1.0 / top_p 0.95, effort high. All 8 full-attention FP8 KV visits stay resi
 (Docker's default + `move_pages`) (`container/backend/runtime.py`). Sysctl `/etc/sysctl.d/99-local-llm-rocm.conf`
 sets `kernel.numa_balancing=0` and `vm.compaction_proactiveness=0` to prevent AutoNUMA PTE invalidations from
 triggering `amdgpu_amdkfd_evict_userptr` stalls on pinned host expert arenas. GPU fans: `scripts/gpu-fan-floor`
-(target 85 C, min pwm 35, zero-rpm on), re-applied every 10 min by `gpu-fan-floor.timer`. GPU board power: `scripts/gpu-power-cap` at boot,
-04/a3 253 W, 09/a6 238 W (BIOS floors); `amdgpu-powercap.service` (raise to 333 W) disabled.
-GPU 04:00.0 sits in Slot1 (root port 00:01.1, capped x4 Gen3); Slot2 (05:00.0, x16) is empty since the 11-10 rack move.
+(target 50 C, min pwm 60, zero-rpm off, max BIOS `acoustic_target`/`acoustic_limit` 3000–3600 RPM, curve 100% by 65 C; undervolt `OD_VDDGFX_OFFSET=-75mV` on ASRock `08:00.0`, `-50mV` on `05/a3/a6`, clocks untouched), re-applied every 10 min by `gpu-fan-floor.timer`. GPU board power: `scripts/gpu-power-cap` at boot,
+05/a3 253 W, 08/a6 238 W (BIOS floors); `amdgpu-powercap.service` (raise to 333 W) disabled.
+All 4 GPUs sit on native PCIe Gen3 x16 CPU root ports (CPU0: `00:02.0` -> `05:00.0`, `00:03.0` -> `08:00.0`; CPU1: `a0:02.0` -> `a3:00.0`, `a0:03.0` -> `a6:00.0`). CPU governor: `performance` at boot via `scripts/cpu-governor` + `cpu-governor.service`.
 
 **64K speed reference:** GLM-5.3 Maya-XS, matched uncached code and prose prompts at 10.6–10.8K: prefill 231.7 and 239.5 tok/s.
 The previous auto-chunk reference at 18.9K was 292 tok/s prefill and 11.3 cold / 12.7 cached decode (75% VRAM hit).
 DS4 (stopped) prefill ~375 tok/s at 40K warm, ~525 -> ~440 tok/s per chunk across a 456K read (x4 CUDA0 link,
 3.2 GB/s vs 13.6). Warm decode 55.6 tok/s on v1.1.65 with the 238/253 W caps. Hy4 (stopped): decode 25-30 tok/s.
 
-**Rollback tags:** `before-v1.1.91-20261202` (v1.1.89 + 0013/0017–0021 + `inkling2v`, `7cad91f6`), `before-ik2-vision-20261202` (v1.1.89 + 0013/0017–0021, no `inkling2v`, `d3ea14d5`), `before-0021-mgpu-kv-20261202` (v1.1.89 + 0013/0017–0020, `2294d39b`), `before-0020-peer-ahead-20261202` (v1.1.89 + 0013/0017/0018/0019, `7d9d6c58`), `before-0019-rdna3-iq-20261201` (v1.1.89 + 0013/0017/0018, `58dfd06e`), `before-v1.1.89-ik2-20261201` (v1.1.78 + 0013/0017, `bf7e2dd2`), `before-v1.1.78-20261124` (v1.1.75 + 0013/0016/0017, `81186e2e`), `before-0017-20261124` (v1.1.75 + 0013/0016, `a957a466`), `before-v1.1.75-20261123` (v1.1.72 + 0013), `before-v1.1.70-20261120` (v1.1.67 + #1040 + 0013/0015), `before-hy4b-20261118` (first 0015), `before-v1.1.67-20261118` (v1.1.65 + 0013/0014), `before-v1.1.65-20261117` (v1.1.58 + 0013/0014), `before-v1.1.58-20261111` (v1.1.56 + 0012-0014), `before-906-20261107` (read-ahead without 0014), `before-v1.1.56-20261107` (v1.1.55).
+**Rollback tags:** `before-v1.2.21-20261217` (v1.2.17 + 0013/0017, `44ff1ea602c0`), `before-v1.2.17-20261215` (v1.1.93 + 0013/0017–0021, `a5342270`), `before-v1.1.91-20261202` (v1.1.89 + 0013/0017–0021 + `inkling2v`, `7cad91f6`), `before-ik2-vision-20261202` (v1.1.89 + 0013/0017–0021, no `inkling2v`, `d3ea14d5`), `before-0021-mgpu-kv-20261202` (v1.1.89 + 0013/0017–0020, `2294d39b`), `before-0020-peer-ahead-20261202` (v1.1.89 + 0013/0017/0018/0019, `7d9d6c58`), `before-0019-rdna3-iq-20261201` (v1.1.89 + 0013/0017/0018, `58dfd06e`), `before-v1.1.89-ik2-20261201` (v1.1.78 + 0013/0017, `bf7e2dd2`), `before-v1.1.78-20261124` (v1.1.75 + 0013/0016/0017, `81186e2e`), `before-0017-20261124` (v1.1.75 + 0013/0016, `a957a466`), `before-v1.1.75-20261123` (v1.1.72 + 0013), `before-v1.1.70-20261120` (v1.1.67 + #1040 + 0013/0015), `before-hy4b-20261118` (first 0015), `before-v1.1.67-20261118` (v1.1.65 + 0013/0014), `before-v1.1.65-20261117` (v1.1.58 + 0013/0014), `before-v1.1.58-20261111` (v1.1.56 + 0012-0014), `before-906-20261107` (read-ahead without 0014), `before-v1.1.56-20261107` (v1.1.55).
 
 **GLM-5.3 KV streaming:** All four GPUs cache 32,768 positions per DSA layer in VRAM. The full latent cache is
 backed by 13.9 GB of pinned RAM. Indexer keys remain in VRAM. The GPU expert pools total 55.5 GiB.
 
 ## Log
+
+### 2026-12-17 `maya-dsv41-1214-heabsy`: enable `MAYA_DS4_PROMPT_FAST=1` and `MAYA_DS4_X_EARLY=1`
+
+- What: added `MAYA_DS4_PROMPT_FAST=1` and `MAYA_DS4_X_EARLY=1` to `configs/profiles.json` and `ubt26:~/.local/share/local_llm/profiles.json` (backup: `profiles.json.bak-20261217-pfast`), and restarted cluster `0663b08f`.
+- Why: user requested testing `v1.2.21` RDNA 3 prompt-fast and `X_EARLY` decode knobs.
+- Effect: `RestartCount=0`, `:8088/v1/models` healthy. On a `3,468`-token uncached prompt (`temp=0`, `max_tokens=16`): wall time improved `18.93 s -> 17.89 s` (`199.8 tok/s` prefill, reply `'OK'`, **+5.8%**). Short decode (`256` tokens) ran `59.65 tok/s` at `80.8%` cache hit (vs `62.75 tok/s` at `75.4%` before).
+- Rollback: restore `~/.local/share/local_llm/profiles.json.bak-20261217-pfast`, revert `configs/profiles.json`, and restart cluster `0663b08f`.
+- Commit: this commit.
+
+### 2026-12-17 Maya `v1.2.21` (`e625ac9a`) + ROCm `10.4.0a20261217` (`95ad45de05cf`), `MAYA_DS4_HC_MSN=0`, CPU governor `performance`
+
+- What: updated `runner/maya/Dockerfile` to `MAYA_REF=e625ac9a3438a1bc647d616028f574f738eb926e` (`v1.2.21`, AMD RDNA 3 `maya-ds4` speed release) and `ROCM_TARBALL=https://nightly.repo.amd.com/rocm/core/tarball/therock-dist-linux-gfx110X-all-10.4.0a20261217.tar.gz` (hipBLASLt `1.5.1`). Both `0013` and `0017` applied cleanly. Built `local-llm-runner-maya:v1.2.21-rocm104` (`95ad45de05cf`, 2.66 GB), tagged `before-v1.2.21-20261217` (`44ff1ea602c0`), retagged `:v1.2.21` and `:latest`. Initial start failed `hc_msn_check` (`CUDA0 HC msn check (1 rows) FAILED: the mixes differs (layer 0 attention, inputs random, byte 4)`) because `v1.2.21` enables `DS4_HC_MSN=1` by default on HIP when `MAYA_DS4_HC_FUSE=2`. Added `"MAYA_DS4_HC_MSN": "0"` to DS4 profiles in `configs/profiles.json` and `ubt26:~/.local/share/local_llm/profiles.json` (backup: `profiles.json.bak-20261217-hcmsn`) and restarted cluster `0663b08f`. Also added `scripts/cpu-governor` + `scripts/cpu-governor.service` and enabled `cpu-governor.service` on `ubt26` (`/usr/local/bin/cpu-governor`, `/etc/systemd/system/cpu-governor.service`) to set `performance` governor on boot.
+- Why: user requested Maya `v1.2.21`, newer ROCm tarball (`10.4.0a20261217`), and CPU governor A/B.
+- Effect: `RestartCount=0`, `2885 / 2916 / 2916 / 2916` experts in VRAM (`1874 / 962 / 962 / 962 MiB` free), 12,766 CPU experts in 2-socket RAM (`240.0 GB`), `:8088/v1/models` and `:3200/v1/models` healthy (`context_length: 524288`, `["text", "image"]`). On the deterministic `temperature=0`, `max_tokens=256` short code prompt: `v1.2.17` warm `65.90 tok/s` (`82.8%` hit); `v1.2.21-rocm104` warmed from `61.77 tok/s` (`78.9%` hit) -> `75.43 tok/s` (`85.5%` hit) -> matched warm `schedutil` **108.35 tok/s** (`94.0%` hit, `2.43s`) vs `performance` **117.27 tok/s** (`94.8%` hit, `2.23s`, **+8.2%**).
+- Rollback: `docker tag local-llm-runner-maya:before-v1.2.21-20261217 local-llm-runner-maya:latest`, restore `~/.local/share/local_llm/profiles.json.bak-20261217-hcmsn`, revert `configs/profiles.json` and `runner/maya/Dockerfile`, restart cluster `0663b08f`; for governor: `sudo systemctl disable --now cpu-governor.service && sudo rm -f /etc/systemd/system/cpu-governor.service /usr/local/bin/cpu-governor && echo schedutil | sudo tee /sys/devices/system/cpu/cpu*/cpufreq/scaling_governor`.
+- Commit: this commit.
+
+### 2026-12-15 All 4 GPUs (`05/08/a3/a6`): undervolt (`-75 mV` ASRock, `-50 mV` others; no clock cap)
+
+- What: added `UV_MV=-50` for `05/a3/a6` and `ASROCK_UV_MV=-75` for ASRock (`0x1849`, `08:00.0`) (`echo "vo <mV>" > pp_od_clk_voltage && echo c > pp_od_clk_voltage`) in `scripts/gpu-fan-floor` and `ubt26:/usr/local/bin/gpu-fan-floor` (backup: `/usr/local/bin/gpu-fan-floor.bak-20261215-pre-uv`), then ran `gpu-fan-floor.service`. Clocks untouched on all cards.
+- Why: reduce die heat across the whole 4-card rack (especially the ASRock `08:00.0` 33 °C edge-to-junction hotspot delta, pending PTM7950 repaste) without capping boost clocks.
+- Effect: `gpu-fan-floor.service` succeeded (`retries=0`), `08:00.0` reads `OD_VDDGFX_OFFSET: -75mV`, `05/a3/a6` read `-50mV`, `:8088/v1/models` healthy.
+- Rollback: write `vo 0` + `c` to `/sys/bus/pci/devices/*/pp_od_clk_voltage`, restore `/usr/local/bin/gpu-fan-floor.bak-20261215-pre-uv`, and revert `scripts/gpu-fan-floor`.
+- Commit: uncommitted (pending).
+
+### 2026-12-15 GPU fans (`scripts/gpu-fan-floor`): aggressive max-RPM cooling (`target 50 C`, `min_pwm 60`, `zero_rpm 0`)
+
+- What: updated `scripts/gpu-fan-floor` and `ubt26:/usr/local/bin/gpu-fan-floor` (backup: `/usr/local/bin/gpu-fan-floor.bak-20261215-asrock`) from quiet mode (`target 85 C`, `min_pwm 35`, `zero_rpm 1`, `acoustic_target 2000`, stock `acoustic_limit 2300`) to aggressive cooling (`target 50 C`, `min_pwm 60`, `zero_rpm 0`, curve `60/75/90/100/100%` hitting 100% by 65 C, and `acoustic_target`/`acoustic_limit` dynamically set to each card's max `OD_RANGE` — `3000` RPM on `05/08/a3`, `3600` RPM on `a6`), then ran `gpu-fan-floor.service`.
+- Why: ASRock (`0000:08:00.0`) hit 97–100 °C junction at 203 W while capped at ~2200 RPM (`acoustic_limit=2300`, `target=85 C`), and an intermediate `target 65 C` still let the SMU PID back off to `1842 RPM` (92 °C junction) because edge temp sat at 60 °C; server is now in a separate room so acoustics are no longer a constraint.
+- Effect: `gpu-fan-floor.service` succeeded (`retries=0` on all 4 cards). All 4 cards immediately ramped to `2234–2568 rpm` (`pwm 173–178`) and dropped to **69–77 °C junction** (ASRock `08:00.0` at **77 °C**, down from 97–100 °C).
+- Rollback: `sudo cp -a /usr/local/bin/gpu-fan-floor.bak-20261215-asrock /usr/local/bin/gpu-fan-floor && sudo systemctl start gpu-fan-floor.service` and revert `scripts/gpu-fan-floor`.
+- Commit: uncommitted (pending).
+
+### 2026-12-15 `maya-dsv41-1214-heabsy`: `--reserve-mib 512 -> 1024` + `MAYA_DS4_DRAFT_DEV=1,2,3`
+
+- What: updated `maya-dsv41-1214-heabsy` `default` in `configs/profiles.json` and `ubt26` `~/.local/share/local_llm/profiles.json` (backup: `profiles.json.bak-20261215-dsv41-reserve`) to `--reserve-mib 1024` and `MAYA_DS4_DRAFT_DEV=1,2,3`, then restarted cluster `0663b08f`.
+- Why: with `--reserve-mib 512` and `MAYA_DS4_DRAFT_DEV=0,1,2`, `rocm-smi` showed only `36 / 57 / 57 MiB` free on GPUs 0–2 while GPU 3 had `1,105 MiB` free — risking deep-context scratch `hipMalloc` OOM.
+- Effect: `Restarts=0`, balanced VRAM across all 4 cards (`CUDA0–3` free: `1998 / 1086 / 1086 / 1086 MiB` in `maya-ds4`, `1204 / 291 / 291 / 291 MiB` in `rocm-smi`), `2855 / 2886 / 2886 / 2886` experts in VRAM, all 12,796 CPU-lane experts in 2-socket RAM (`240.6 GB`), all 4 GPUs at `13.3–13.5 GB/s` Gen3 x16 links. Handled a live 117,408-token prompt at **~985 tok/s** with zero OOM.
+- Rollback: restore `~/.local/share/local_llm/profiles.json.bak-20261215-dsv41-reserve`, revert `configs/profiles.json`, and restart cluster `0663b08f`.
+- Commit: uncommitted (pending).
+
+### 2026-12-15 Maya `v1.2.17` (`44ff1ea602c0`) + `maya-dsv41-1214-heabsy` (`MXFP4` + `IQ4_NL` Engram + DSpark + vision) live on 4 cards
+
+- What: upgraded `runner/maya/Dockerfile` to Maya `v1.2.17` (`32ff1101`), rebased `0013-ds4-lane-read-ahead.patch`, kept `0017-glm-row-halves-hip.patch`, dropped upstreamed `0018`–`0021`, tagged rollback `before-v1.2.17-20261215` (`a5342270`), and built `local-llm-runner-maya:v1.2.17` (`44ff1ea602c0`) -> `:latest` on `ubt26`. Downloaded `heabsy/DeepSeek-V4.1-Flash-1214-Uncensored-GGUF` `MXFP4` shards 1–7 (297.8 GB) + `dspark-DeepSeek-V4.1-Flash-1214-BF16.gguf` (8.5 GB), `unsloth/DeepSeek-V4.1-Flash-1214-GGUF` `engram-IQ4_NL` (110.6 GB), and `peasantsmith/DeepSeek-V4.1-Flash-1214-Maya-GGUF` `vision/` (970.5 MB) into `/mnt/models/heabsy-dsv41-1214/`. Packed DSpark via `drafter_from_gguf.py` (0 extra bytes) and model via `pack_gguf.py --without ...-00008-of-00008.gguf --engram ...-engram-IQ4_NL.gguf --drafter ... --vision ...` into `/mnt/models/heabsy-dsv41-1214/MXFP4/maya-ds4` (48,792 tensors). Added `maya-dsv41-1214-heabsy` (`default` 4-card) to `configs/profiles.json`, `configs/accepted/maya-dsv41-1214-heabsy.json`, and `ubt26` `~/.local/share/local_llm/profiles.json` (backup: `profiles.json.bak-20261215-dsv41-1214-heabsy`) + `runs/accepted/`. Started on cluster `0663b08f`.
+- Why: user requested DeepSeek-V4.1-Flash-1214 Uncensored (`heabsy`) and latest Maya (`v1.2.17`). `maya-ds4` only reads `Q6_K`/`Q5_K`/`IQ4_NL`/`MXFP8` Engram tables (not `Q8_0`/`Q4_K`), so `--without` + `unsloth` `engram-IQ4_NL` gives native MXFP4 experts + Q8_0 dense + 4-bit Engram (KL ~0.00062 vs FP8) while fitting on `/mnt/models` (29 GB free).
+- Effect: `Restarts=0`, loaded in 2m18s, 4× RX 7900 XT TP4 (`CUDA0–3` free: `450 / 586 / 586 / 1634 MiB`), `2999 / 2999 / 2999 / 2968` experts in VRAM (**82.0%** cache hit), all 12,683 CPU-lane experts copied into 2-socket NUMA RAM (`238.4 GB`, 44 threads). `:8088/v1/models` and `:3200/v1/models` report `524288` ctx and `["text", "image"]`. Cold code completion hit **69.6 tok/s** (256 tok in 3.68 s; DSpark kept **174/199 = 87.4%** drafts, overall 198/244 = 81.1%).
+- Rollback: `docker tag local-llm-runner-maya:before-v1.2.17-20261215 local-llm-runner-maya:latest`, restore `~/.local/share/local_llm/profiles.json.bak-20261215-dsv41-1214-heabsy`, remove `runs/accepted/maya-dsv41-1214-heabsy.json`, and `POST /api/clusters/0663b08f/start {"family":"maya-hy4-flash-maya-l","profile":"default"}`.
+- Commit: uncommitted (pending).
+
+### 2026-12-15 Replacement motherboard live: 4× Gen3 x16 GPUs, cluster `0663b08f` back to `default` (4-card)
+
+- What: replaced motherboard on `ubt26` (booted UEFI, kernel `7.2.13-ubt26`). Backed up `~/.local/share/local_llm/runs/clusters/0663b08f.json` (`0663b08f.json.bak-20261215-4card`) and updated `gpu_pci_ids` from 3 cards (`07:00.0`, `a3:00.0`, `a6:00.0`) to all 4 cards (`0000:05:00.0`, `0000:08:00.0`, `0000:a3:00.0`, `0000:a6:00.0`). Started `maya-hy4-flash-maya-l` with profile `default` (`maya_gpus: [0, 1, 2, 3]`) via `POST /api/clusters/0663b08f/start`.
+- Why: restore full 4-GPU operation with symmetric Gen3 x16 links (2 per socket) after the old board's Slot1 failure.
+- Effect: all 4 RX 7900 XTs train at full PCIe Gen3 x16 (`8.0 GT/s x16`; symmetric streaming `132 / 131 / 134 / 134 us/MB`), power caps applied cleanly (`05/a3` 253 W, `08/a6` 238 W). `maya-hy4-flash-maya-l` loaded in 61.8 s (+69 s one-time 4-GPU prompt-route calibration), `Restarts=0`, 78.1 GB VRAM (`CUDA0–3` free: `330 / 1632 / 1328 / 1328 MiB`), `12,997/20,992` (**62%**) routed experts in VRAM (up from 42% on 3 cards). `:8088/v1/models` and `:3200/v1/models` report `524288` ctx and `["text", "image"]`. Cold code completion hit **37.0 tok/s** (235 tok in 6.35 s, up from 30.6 tok/s on 3 cards).
+- Rollback: restore `~/.local/share/local_llm/runs/clusters/0663b08f.json.bak-20261215-4card` and `POST /api/clusters/0663b08f/start {"family":"maya-hy4-flash-maya-l","profile":"3card"}`.
+- Commit: uncommitted (pending).
+
+### 2026-12-14 Hy4-Flash Maya-L (`IQ4_XS` + `MTP-Q3_K` + vision) live on `3card` (4-card `default` ready)
+
+- What: downloaded `peasantsmith/Hy4-Flash-Maya-GGUF` `Maya-L` (`IQ4_XS` shards 1 & 2, `mmproj-Hy4-Flash-Maya-L.gguf`, `Hy4-Flash-Maya-L-drafter.dfly2` pinned to `9d73294d`, plus `mtp/Hy4-Flash-mtp-Q3_K.gguf_file`, all 5 SHA256-verified) into `/mnt/models/hy4-flash-maya-l/` on `ubt26` and packed with `tools/hy4/pack_gguf.py` into `/mnt/models/hy4-flash-maya-l/maya-hy4` (1,944 tensors, 42 layers + 1 MTP + DFly2 + 4 Engram + vision). Added family `maya-hy4-flash-maya-l` (`3card` + 4-card `default`) to `configs/profiles.json`, `configs/accepted/maya-hy4-flash-maya-l.json`, and `ubt26` `~/.local/share/local_llm/profiles.json` (backup: `profiles.json.bak-20261214-hy4-maya-l`) + `runs/accepted/maya-hy4-flash-maya-l.json`. Switched cluster `0663b08f` from `maya-dsv41-q4xl-huihui` `3card` to `maya-hy4-flash-maya-l` `3card`.
+- Why: user wanted Hy4-Flash `Maya-L` set up on 3 cards now, with a 4-card `default` profile ready for when the motherboard is replaced. `--dfly2` auto-disables on a multi-GPU layer split (requires layers 25–41 + head on one GPU, giving 16.6 tok/s undrafted), so switched to `--mtp` (`Hy4-Flash-mtp-Q3_K.gguf`, 1.69 GB) which works across the 3-GPU split.
+- Effect: `Restarts=0`, loaded in 12.3 s (total start 1m12s), 58.8 GB VRAM across 3 GPUs (`CUDA0/1/2` free: `308 / 670 / 2096 MiB`), 8,856/20,992 (42%) routed experts in VRAM (44 CPU threads for misses, `HY4_HOT` active), `:8088/v1/models` and `:3200/v1/models` report `524288` ctx and `["text", "image"]`. Cold code completion hit **30.6 tok/s** (218 tok in 7.1 s; MTP kept **161/183 = 88.0%** drafts).
+- Rollback: restore `~/.local/share/local_llm/profiles.json.bak-20261214-hy4-maya-l`, remove `runs/accepted/maya-hy4-flash-maya-l.json`, and `POST /api/clusters/0663b08f/start {"family":"maya-dsv41-q4xl-huihui","profile":"3card"}`.
+- Commit: uncommitted (pending).
+
+### 2026-12-11 DS4 `3card` profile: `--reserve-mib` 512 -> 1024 (fix light-sets 64 MB scratch OOM)
+
+- What: bumped `--reserve-mib` from `512` to `1024` in `maya-dsv41-q4xl-huihui` profile `3card` (both repo
+  `configs/profiles.json` and ubt26 `~/.local/share/local_llm/profiles.json`), then restarted cluster `0663b08f`
+  (`local-llm-runner-cluster-7900s-maya-0663b08f`).
+- Why: under deep-context prefills (136K+ prompt), `CUDA0` (`GPU[1]`) and `CUDA2` (`GPU[0]`) dropped to 26–41 MiB free
+  VRAM, causing `ds4_iq.cu` `light_buf()`'s lazy 64 MB (+8 MB scales) scratch `hipMalloc` to fail on every layer
+  (`ds4 iq: the light sets' scratch (64 MB) failed` / `ds4 gguf set_gate_up|set_down: out of memory`), stalling prefill.
+- Effect: post-load free VRAM rose to `1256 / 2020 / 1144 MiB` (`CUDA0 / CUDA1 / CUDA2`; `1.1 / 1.9 / 1.0 GB` free after
+  a test prompt) at a cost of 89 / 89 / 31 fewer VRAM-resident experts (`1429 / 1398 / 593`). `/v1/models` and a test
+  `/v1/chat/completions` succeeded with zero OOM or light-sets errors.
+- Rollback: restore `~/.local/share/local_llm/profiles.json.bak-20261211-ds4-reserve`, revert `configs/profiles.json`,
+  and restart cluster `0663b08f`.
+- Commit: uncommitted (pending).
 
 ### 2026-12-11 Retired low-bit DS4 families; deleted XS + ISTA weights
 
