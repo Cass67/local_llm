@@ -2986,7 +2986,9 @@
             "MAYA_DS4_AHEAD_RAM": "1",
             "MAYA_DS4_LANE_PF": "2",
             "MAYA_DS4_PROMPT_FAST": "1",
-            "MAYA_DS4_X_EARLY": "1"
+            "MAYA_DS4_X_EARLY": "1",
+            "DS4_FLOW_COPY_DMA": "1",
+            "MAYA_DS4_ARENA_THP": "1"
           }
         }
       }
@@ -3058,7 +3060,9 @@
             "MAYA_DS4_AHEAD_RAM": "1",
             "MAYA_DS4_LANE_PF": "2",
             "MAYA_DS4_PROMPT_FAST": "1",
-            "MAYA_DS4_X_EARLY": "1"
+            "MAYA_DS4_X_EARLY": "1",
+            "DS4_FLOW_COPY_DMA": "1",
+            "MAYA_DS4_ARENA_THP": "1"
           }
         },
         "3card": {
@@ -3124,7 +3128,9 @@
             "MAYA_DS4_AHEAD_RAM": "1",
             "MAYA_DS4_LANE_PF": "2",
             "MAYA_DS4_PROMPT_FAST": "1",
-            "MAYA_DS4_X_EARLY": "1"
+            "MAYA_DS4_X_EARLY": "1",
+            "DS4_FLOW_COPY_DMA": "1",
+            "MAYA_DS4_ARENA_THP": "1"
           }
         }
       }

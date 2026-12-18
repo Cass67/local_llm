@@ -9,7 +9,7 @@ before -> after as that change's gain. The figures do not chain into one number.
 
 ## Live now
 
-**Model (2026-12-17, Maya v1.2.21 + ROCm 10.4.0a20261217):** `maya-dsv41-1214-heabsy` (`heabsy/DeepSeek-V4.1-Flash-1214-Uncensored-GGUF` `MXFP4` shards 1–7 + `unsloth/DeepSeek-V4.1-Flash-1214-GGUF` `engram-IQ4_NL` + `heabsy` `dspark-BF16` + `peasantsmith` 1214 `vision`, `maya-ds4`) profile `default` on cluster `0663b08f`, port 8088 (and router `:3200`), ctx 524288 (`--tp 4`, `--reserve-mib 1024`, `--dspark on`, `--vision on`, `--experts 6`, `--prefill-chunk 16384`, `MAYA_DS4_DRAFT_DEV=1,2,3`, `MAYA_DS4_HC_MSN=0`), image `local-llm-runner-maya:latest` = `:v1.2.21-rocm104` (`95ad45de05cf`), **4x** RX 7900 XT (05:00.0, 08:00.0, a3:00.0, a6:00.0 — all 4 at full PCIe Gen3 x16, symmetric 2 per socket, 13.5–13.6 GB/s links; `maya_gpus: [0, 1, 2, 3]`), `2885 / 2916 / 2916 / 2916` experts in VRAM (`1874 / 962 / 962 / 962 MiB` free in `maya-ds4`), 12,766 CPU-lane experts in 2-socket NUMA RAM (`240.0 GB`), warm short-code decode **117.3 tok/s** (`94.8%` cache hit, `performance` governor; `61.8 tok/s` at `78.9%` hit on `schedutil`), `input_modalities: ["text", "image"]`. Both NVMe drives mounted: Intel P3600 (00:01.1, Gen3 x4, `/mnt/models`, 29 GB free) and Sabrent (00:1c.4, Gen2 x4, `/mnt/hfcache` + `/mnt/spare`). `maya-hy4-flash-maya-l`, `maya-dsv41-q4xl-huihui`, `maya-ik2-small`, and `maya-glm53-flash-q4xl-huihui` are configured but stopped.
+**Model (2026-12-18, Maya v1.2.21 + 0022 + 0023 + ROCm 10.4.0a20261217):** `maya-dsv41-1214-heabsy` (`heabsy/DeepSeek-V4.1-Flash-1214-Uncensored-GGUF` `MXFP4` shards 1–7 + `unsloth/DeepSeek-V4.1-Flash-1214-GGUF` `engram-IQ4_NL` + `heabsy` `dspark-BF16` + `peasantsmith` 1214 `vision`, `maya-ds4`) profile `default` on cluster `0663b08f`, port 8088 (and router `:3200`), ctx 524288 (`--tp 4`, `--reserve-mib 1024`, `--dspark on`, `--vision on`, `--experts 6`, `--prefill-chunk 16384`, `MAYA_DS4_DRAFT_DEV=1,2,3`, `MAYA_DS4_HC_MSN=0`, `DS4_FLOW_COPY_DMA=1`, `MAYA_DS4_ARENA_THP=1`), image `local-llm-runner-maya:latest` = `:v1.2.21-rocm104-tpidx` (`fbdeccaa`), **4x** RX 7900 XT (05:00.0, 08:00.0, a3:00.0, a6:00.0 — all 4 at full PCIe Gen3 x16, symmetric 2 per socket, 13.5–13.6 GB/s links; `maya_gpus: [0, 1, 2, 3]`), `2885 / 2916 / 2916 / 2916` experts in VRAM (`1874 / 962 / 962 / 962 MiB` free in `maya-ds4`), 12,766 CPU-lane experts in 2-socket NUMA RAM (`240.0 GB`), warm short-code decode **117.3 tok/s** (`94.8%` cache hit, `performance` governor; `61.8 tok/s` at `78.9%` hit on `schedutil`), uncached prefill **1,098.4 tok/s** (9.1K) / **1,934.5 tok/s** (32.2K), `input_modalities: ["text", "image"]`. Both NVMe drives mounted: Intel P3600 (00:01.1, Gen3 x4, `/mnt/models`, 29 GB free) and Sabrent (00:1c.4, Gen2 x4, `/mnt/hfcache` + `/mnt/spare`). `maya-hy4-flash-maya-l`, `maya-dsv41-q4xl-huihui`, `maya-ik2-small`, and `maya-glm53-flash-q4xl-huihui` are configured but stopped.
 
 **Hy4-Flash Maya-L args:** `--pack /mnt/models/hy4-flash-maya-l/maya-hy4 --max-context 524288 --kv q8 --tp auto --mtp --vision on --chunk 2048 --profile-out /mnt/models/hy4-flash-maya-l/maya-hy4/expert-profile.bin` (`3card`: `maya_gpus: [1, 2, 0]`; `default` 4-card ready: `maya_gpus: [0, 1, 2, 3]`); temp 0.9 / top_p 1.0, effort high.
 
@@ -22,6 +22,8 @@ temp 1.0 / top_p 0.95, effort high. All 8 full-attention FP8 KV visits stay resi
 
 **Image:** `local-llm-runner-maya:latest` = `:v1.2.21-rocm104` (`95ad45de05cf`): Maya v1.2.21 (`e625ac9a`) + TheRock ROCm `10.4.0a20261217` (hipBLASLt `1.5.1`) + `inkling2v_patch.py` in `maya-vision` + patches in
 `runner/maya/patches` (cleanly applied to `v1.2.21`):
+- 0022: TP-aware in-place DMA from NUMA-split `ram_part` (`flow_copy_parts` for `l.nm > 1` `MXFP4`, `DS4_FLOW_COPY_DMA=1`).
+- 0023: TP token-sharded prefill indexer + Top-K (`DS4_INDEX_TP`, default ON).
 - 0013: DS4 CPU-lane read-ahead.
 - 0017: `MAYA_GLM_ROW_HALVES` on HIP (the 7900 XT reports no `CanUseHostPointerForRegisteredMem`; the patch checks the mapping instead).
 - 0018–0021 dropped at `v1.2.17`: upstreamed (`IK2_PEER_DIRECT_SIGNAL`, `IK2_PFX`, `IK2_IQ_FAST`, `IK2_LEND`).
@@ -33,8 +35,8 @@ temp 1.0 / top_p 0.95, effort high. All 8 full-attention FP8 KV visits stay resi
 
 | Group | Settings |
 |---|---|
-| Memory | `DS4_REQUIRE_ALL_RAM=1`, `DS4_ENGRAM_RAM=1` |
-| Prompt path | `DS4_FLOW_TP=1`, `DS4_INDEX_TC=1`, `MAYA_DS4_TP_BORROW=1`, `MAYA_DS4_YOCO_TP=1`, `MAYA_DS4_PROMPT_FAST=1` |
+| Memory | `DS4_REQUIRE_ALL_RAM=1`, `DS4_ENGRAM_RAM=1`, `MAYA_DS4_ARENA_THP=1` |
+| Prompt path | `DS4_FLOW_TP=1`, `DS4_INDEX_TC=1`, `MAYA_DS4_TP_BORROW=1`, `MAYA_DS4_YOCO_TP=1`, `MAYA_DS4_PROMPT_FAST=1`, `DS4_FLOW_COPY_DMA=1` |
 | Tensor-parallel layout | `DS4_TP_SHARES=off`, `MAYA_DS4_TP_GGUF_UNEVEN=1` |
 | Fusion and trimming | `MAYA_DS4_HC_FUSE=2`, `MAYA_DS4_HC_MSN=0`, `MAYA_DS4_X_EARLY=1`, `MAYA_DS4_ROUTE_FUSE=2`, `MAYA_DS4_DECODE_TRIM=15`, `MAYA_DS4_Q8_BATCH=1`, `MAYA_DS4_EXPERT_MMQ=1` |
 | All-reduce | `MAYA_DS4_AR2_DECODE=1`, `MAYA_DS4_FLOW_AR_DMA=1` |
@@ -62,6 +64,30 @@ DS4 (stopped) prefill ~375 tok/s at 40K warm, ~525 -> ~440 tok/s per chunk acros
 backed by 13.9 GB of pinned RAM. Indexer keys remain in VRAM. The GPU expert pools total 55.5 GiB.
 
 ## Log
+
+### 2026-12-18 `maya-dsv41-1214-heabsy`: enable `MAYA_DS4_ARENA_THP=1`
+
+- What: added `"MAYA_DS4_ARENA_THP": "1"` to `configs/profiles.json` and `ubt26:~/.local/share/local_llm/profiles.json` (backup: `profiles.json.bak-20261218-thp`) and restarted cluster `0663b08f`.
+- Why: use 2 MB transparent huge pages for the `241.2 GB` pinned CPU-expert copy arena.
+- Effect: `RestartCount=0`, `:8088/v1/models` healthy. `242.0 GB` pin time dropped `24.3 s -> 5.7 s` (**4.3× faster**) and RAM copy `130.0 s -> 106.6 s`. Prefill throughput stayed flat (`1,089.0 tok/s` at 9.1K, `1,926.6 tok/s` at 32.2K, reply `'OK'`).
+- Rollback: restore `~/.local/share/local_llm/profiles.json.bak-20261218-thp`, revert `configs/profiles.json`, and restart cluster `0663b08f`.
+- Commit: uncommitted (pending).
+
+### 2026-12-18 `maya-dsv41-1214-heabsy`: TP token-sharded prefill indexer (`0023`)
+
+- What: added `runner/maya/patches/0023-ds4-tp-indexer.patch` (adds `IxGather` host-mapped buffer + barrier on `Group` to shard `i_wq_b`, `index_score`, `cand_blocks`, and `topk` across TP ranks in `src/ds4/ds4_model.cu` when `DS4_INDEX_TP` is unset/1), rebuilt `local-llm-runner-maya:v1.2.21-rocm104-tpidx` (`fbdeccaa`) -> `:latest`, and restarted cluster `0663b08f`.
+- Why: all 4 TP ranks redundantly computed `index_score` + `topk` over every token in the slab.
+- Effect: `RestartCount=0`, `:8088/v1/models` healthy. Matched `temp=0`, `max_tokens=16` uncached 32.2K prompt: `32,243` tokens in `17,135 ms` (`1,881.7 tok/s`) -> `32,242` tokens in `16,667 ms` (**`1,934.5 tok/s`**, **+2.8%**, reply `'OK'`); 9.1K prompt: `9,142` tokens in `8,323 ms` (`1,098.4 tok/s`, reply `'OK'`).
+- Rollback: `docker tag local-llm-runner-maya:v1.2.21-rocm104-flowdma local-llm-runner-maya:latest`, revert `runner/maya/Dockerfile` and `runner/maya/patches/0023-ds4-tp-indexer.patch`, and restart cluster `0663b08f`.
+- Commit: uncommitted (pending).
+
+### 2026-12-18 `maya-dsv41-1214-heabsy`: TP-aware in-place DMA (`0022` + `DS4_FLOW_COPY_DMA=1`)
+
+- What: added `runner/maya/patches/0022-ds4-flow-copy-parts-tp.patch` (extends `flow_copy_parts`, `flow_push`, and `pm_in_place` in `src/ds4/ds4_model.cu` to support `l.nm > 1` `MXFP4` layers when `NH > 1`, DMAing each TP member's `gate`/`up` row slices and 2D-sliced `down` columns directly from pinned `ram_part`), rebuilt `local-llm-runner-maya:v1.2.21-rocm104-flowdma` (`3d03f592`) -> `:latest`, added `"DS4_FLOW_COPY_DMA": "1"` to `configs/profiles.json` and `ubt26:~/.local/share/local_llm/profiles.json` (backup: `profiles.json.bak-20261218-flowdma`), and restarted cluster `0663b08f`.
+- Why: on `ubt26` (`NH=2` NUMA + `TP=4`), `flow_push` only supported in-place DMA for `NH == 1` or `l.nm == 1`, falling back to CPU `memcpy` staging (~`2.7 GB/s` per GPU) plus 4× redundant `down` DMA.
+- Effect: `RestartCount=0`, `:8088/v1/models` healthy (`context_length: 524288`). Matched `temp=0`, `max_tokens=16` uncached 9.1K prompt: `9,140` tokens in `16,299 ms` (**`560.8 tok/s`**, wall `16.53 s`) -> `9,141` tokens in `8,281 ms` (**`1,103.8 tok/s`**, wall `8.83 s`, **+96.8%**, reply `'OK'`). Uncached 32.2K prompt: `32,243` tokens in `17,135 ms` (**`1,881.7 tok/s`**, wall `17.47 s`, reply `'OK'`).
+- Rollback: `docker tag local-llm-runner-maya:v1.2.21-rocm104 local-llm-runner-maya:latest`, restore `~/.local/share/local_llm/profiles.json.bak-20261218-flowdma`, revert `configs/profiles.json`, `runner/maya/Dockerfile`, and `runner/maya/patches/0022-ds4-flow-copy-parts-tp.patch`, and restart cluster `0663b08f`.
+- Commit: uncommitted (pending).
 
 ### 2026-12-17 `maya-dsv41-1214-heabsy`: enable `MAYA_DS4_PROMPT_FAST=1` and `MAYA_DS4_X_EARLY=1`
 

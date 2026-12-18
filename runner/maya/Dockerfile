@@ -18,6 +18,8 @@ ARG MAYA_REPO=https://github.com/mw00/project-maya.git
 # v1.2.17 added DeepSeek-V4.1-Flash-1214 support (drafter_from_gguf.py, ENGRAM_READS check + --engram override)
 # and upstreamed ik2 HIP multi-GPU perf (0018-0021 dropped: IK2_PEER_DIRECT_SIGNAL, IK2_PFX, IK2_IQ_FAST, IK2_LEND).
 # 0013 and 0017 apply unchanged to v1.2.21.
+# 0022: TP-aware in-place DMA from NUMA-split ram_part (gate/up row slice + 2D-sliced down columns) when DS4_FLOW_COPY_DMA=1.
+# 0023: TP token-sharded prefill indexer + Top-K (DS4_INDEX_TP, default ON).
 ARG MAYA_REF=e625ac9a3438a1bc647d616028f574f738eb926e
 ARG ROCM_TARBALL=https://nightly.repo.amd.com/rocm/core/tarball/therock-dist-linux-gfx110X-all-10.4.0a20261217.tar.gz
 # the ggml maya.py's setup pins (third_party/llama.cpp)

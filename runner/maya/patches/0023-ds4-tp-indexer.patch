@@ -1,0 +1,162 @@
+diff --git a/src/ds4/ds4_model.cu b/src/ds4/ds4_model.cu
+index 3d17d14d..45caa4ab 100644
+--- a/src/ds4/ds4_model.cu
++++ b/src/ds4/ds4_model.cu
+@@ -1188,6 +1188,24 @@ struct Worker {
+     }
+ };
+ 
++struct IxGather {
++    int* buf = nullptr;
++    size_t max_aim = 0, topk_elems = 0;
++    std::atomic<int> arrived[2]{};
++    std::atomic<int> gen{0};
++};
++
++static inline void ix_barrier(IxGather& g, int nm) {
++    const int my_gen = g.gen.load(std::memory_order_relaxed);
++    const int phase = my_gen & 1;
++    if (g.arrived[phase].fetch_add(1, std::memory_order_acq_rel) + 1 == nm) {
++        g.arrived[phase].store(0, std::memory_order_relaxed);
++        g.gen.store(my_gen + 1, std::memory_order_release);
++    } else {
++        while (g.gen.load(std::memory_order_acquire) == my_gen) {}
++    }
++}
++
+ struct Group {
+     std::vector<int> mem;   // device indices, member order (member 0 the lead)
+     ArGroup ar, arb;        // a window's all-reduces, a chunk's
+@@ -1203,6 +1221,7 @@ struct Group {
+     float* lg_stage = nullptr;
+     unsigned *lg_flag = nullptr, *lg_ack = nullptr;
+     std::shared_ptr<HostReducer> hred;   // a chunk's all-reduces summed on the host (5 members or more)
++    std::shared_ptr<IxGather> ix_gather;
+ };
+ 
+ constexpr int kMaxL = 64;   // layers (the trunk's and the drafter's) a window plan covers
+@@ -5276,6 +5295,14 @@ struct Model::Impl {
+                 if (!gmap(G, G.arb.pflags, (size_t) G.arb.nm * G.arb.slots * kAr2Blocks * 16, err)) return false;
+                 G.arb.ar2 = ar2();
+             }
++            if (chunk > 0 && G.arb.nm > 1) {
++                const size_t max_aim = (size_t) std::max(
++                    128, (int) (((size_t) 64 << 20) / (((size_t) o.max_context + 64) * 4)) / 32 * 32);
++                G.ix_gather = std::make_shared<IxGather>();
++                G.ix_gather->max_aim = max_aim;
++                G.ix_gather->topk_elems = max_aim * topk_stride();
++                if (!hmap(G.ix_gather->buf, max_aim * (topk_stride() + cand_stride()), err)) return false;
++            }
+             // DS4_AR2_DECODE=1 / 2 (unset: as before): the decode windows' all-reduces of a group of two (G.ar: the
+             // attention output's and the MoE's, a window's rows) in ar2_kernel too, one launch where xfer_put and
+             // ar_sum_kernel were two, the other's rows read 16 bytes a lane.  1: exact (member 0's partial plus member
+@@ -21473,9 +21500,96 @@ struct Model::Impl {
+                         ssr = std::min<long long>(ss, (keys + 64 + 63) / 64 * 64);
+                         air = (int) std::min<long long>(c.AIM, std::max<long long>(c.AI, (long long) c.AI * ss / ssr / 32 * 32));
+                     }
++                    static const bool ix_tp = [] {
++                        const char* e = ds4_env("DS4_INDEX_TP");
++                        return e == nullptr || std::atoi(e) != 0;
++                    }();
++                    const Group& G = groups[(size_t) l.grp];
++                    const bool shard_ix = ix_tp && nm > 1 && l.nm == nm && G.ix_gather != nullptr && G.ix_gather->buf != nullptr;
+                     for (int a0 = 0; a0 < T; a0 += air) {
+                         const int na = std::min(air, T - a0);
+                         const int64_t pa = p0 + a0;
++                        const int nlast_all = (int) ((pa + na) / R);   // the slab's widest query
++                        int* tk = c.topk + (size_t) a0 * topk_stride();
++                        int* cd = c.cand + (size_t) a0 * cand_stride();
++                        if (nlast_all <= 0) continue;
++                        if (shard_ix && na >= nm * std::max(16, R) && (size_t) na <= G.ix_gather->max_aim) {
++                            const int s0 = (na * mi) / nm, s1 = (na * (mi + 1)) / nm, sn = s1 - s0;
++                            if (!gemm(d, c, l.i_wq_b, c.qr16 + (size_t) (a0 + s0) * g.q_lora, g.q_lora, sn, c.iq,
++                                      g.ix_heads * g.ix_hd, 0.0f, err))
++                                return false;
++                            Finish fi;
++                            fi.rd = g.rd;
++                            fi.pos = (int) (pa + s0);
++                            fi.vpp = g.ix_heads;
++                            fi.freqs = freqs;
++                            fi.quant = 3;
++                            finish(c.iq, sn * g.ix_heads, g.ix_hd, g.ix_hd, fi, s);
++                            Rows lim;
++                            lim.gen = 1;
++                            lim.p0 = pa + s0;
++                            lim.R = R;
++                            lim.kcap = g.ix_topk;
++                            lim.ccap = g.cand_topk;
++                            lim.blk = std::max(1, g.cand_blk);
++                            const int nlast = (int) ((pa + s0 + sn) / R);
++                            int* tk_m = tk + (size_t) s0 * topk_stride();
++                            int* cd_m = cd + (size_t) s0 * cand_stride();
++                            const float* iw_m = c.iw + (size_t) (a0 + s0) * 64;
++                            if (nlast > 0) {
++                                if (l.uses_cand && (nlast + g.cand_blk - 1) / g.cand_blk > g.cand_topk) {
++                                    Rows cl = lim;
++                                    cl.gen = 2;
++                                    index_score(c.iq, iw_m, ks.ik[(size_t) l.dev], g.ix_heads, g.ix_hd, sn,
++                                                g.cand_topk * g.cand_blk, cd_m, (int) cand_stride(), g.cand_blk, cl,
++                                                c.scores, ssr, s);
++                                    Rows tr = lim;
++                                    tr.gen = 3;
++                                    topk(c.scores, ssr, sn, tr, cd_m, (int) cand_stride(), g.cand_blk, tk_m,
++                                         (int) topk_stride(), s);
++                                } else {
++                                    index_score(c.iq, iw_m, ks.ik[(size_t) l.dev], g.ix_heads, g.ix_hd, sn, nlast,
++                                                nullptr, 0, 1, lim, c.scores, ssr, s);
++                                    if (l.cand_src) {
++                                        Rows cr = lim;
++                                        cr.kcap = g.cand_topk;
++                                        cand_blocks(c.scores, ssr, sn, cr, g.cand_blk, c.bm, (long long) bm_stride(),
++                                                    cd_m, (int) cand_stride(), s);
++                                    }
++                                    topk(c.scores, ssr, sn, lim, nullptr, 0, 1, tk_m, (int) topk_stride(), s);
++                                }
++                            }
++                            IxGather& ix = *G.ix_gather;
++                            CK(cudaMemcpyAsync(ix.buf + (size_t) s0 * topk_stride(), tk_m,
++                                               (size_t) sn * topk_stride() * sizeof(int), cudaMemcpyDeviceToHost, s));
++                            if (l.cand_src)
++                                CK(cudaMemcpyAsync(ix.buf + ix.topk_elems + (size_t) s0 * cand_stride(), cd_m,
++                                                   (size_t) sn * cand_stride() * sizeof(int), cudaMemcpyDeviceToHost, s));
++                            CK(cudaStreamSynchronize(s));
++                            ix_barrier(ix, nm);
++                            if (s0 > 0)
++                                CK(cudaMemcpyAsync(tk, ix.buf, (size_t) s0 * topk_stride() * sizeof(int),
++                                                   cudaMemcpyHostToDevice, s));
++                            if (s1 < na)
++                                CK(cudaMemcpyAsync(tk + (size_t) s1 * topk_stride(),
++                                                   ix.buf + (size_t) s1 * topk_stride(),
++                                                   (size_t) (na - s1) * topk_stride() * sizeof(int),
++                                                   cudaMemcpyHostToDevice, s));
++                            if (l.cand_src) {
++                                if (s0 > 0)
++                                    CK(cudaMemcpyAsync(cd, ix.buf + ix.topk_elems,
++                                                       (size_t) s0 * cand_stride() * sizeof(int),
++                                                       cudaMemcpyHostToDevice, s));
++                                if (s1 < na)
++                                    CK(cudaMemcpyAsync(cd + (size_t) s1 * cand_stride(),
++                                                       ix.buf + ix.topk_elems + (size_t) s1 * cand_stride(),
++                                                       (size_t) (na - s1) * cand_stride() * sizeof(int),
++                                                       cudaMemcpyHostToDevice, s));
++                            }
++                            CK(cudaStreamSynchronize(s));
++                            ix_barrier(ix, nm);
++                            continue;
++                        }
+                         if (!gemm(d, c, l.i_wq_b, c.qr16 + (size_t) a0 * g.q_lora, g.q_lora, na, c.iq,
+                                   g.ix_heads * g.ix_hd, 0.0f, err))
+                             return false;
+@@ -21493,11 +21607,8 @@ struct Model::Impl {
+                         lim.kcap = g.ix_topk;
+                         lim.ccap = g.cand_topk;
+                         lim.blk = std::max(1, g.cand_blk);
+-                        const int nlast = (int) ((pa + na) / R);   // the slab's widest query
+-                        int* tk = c.topk + (size_t) a0 * topk_stride();
+-                        int* cd = c.cand + (size_t) a0 * cand_stride();
++                        const int nlast = nlast_all;
+                         const float* iw = c.iw + (size_t) a0 * 64;
+-                        if (nlast <= 0) continue;
+                         if (l.uses_cand && (nlast + g.cand_blk - 1) / g.cand_blk > g.cand_topk) {
+                             Rows cl = lim;
+                             cl.gen = 2;
