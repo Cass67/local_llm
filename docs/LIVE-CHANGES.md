@@ -9,7 +9,7 @@ before -> after as that change's gain. The figures do not chain into one number.
 
 ## Live now
 
-**Model (2026-12-18, Maya v1.2.21 + 0022 + 0023 + ROCm 10.4.0a20261217):** `maya-dsv41-1214-heabsy` (`heabsy/DeepSeek-V4.1-Flash-1214-Uncensored-GGUF` `MXFP4` shards 1–7 + `unsloth/DeepSeek-V4.1-Flash-1214-GGUF` `engram-IQ4_NL` + `heabsy` `dspark-BF16` + `peasantsmith` 1214 `vision`, `maya-ds4`) profile `default` on cluster `0663b08f`, port 8088 (and router `:3200`), ctx 524288 (`--tp 4`, `--reserve-mib 1024`, `--dspark on`, `--vision on`, `--experts 6`, `--prefill-chunk 16384`, `MAYA_DS4_DRAFT_DEV=1,2,3`, `MAYA_DS4_HC_MSN=0`, `DS4_FLOW_COPY_DMA=1`, `MAYA_DS4_ARENA_THP=1`), image `local-llm-runner-maya:latest` = `:v1.2.21-rocm104-tpidx` (`fbdeccaa`), **4x** RX 7900 XT (05:00.0, 08:00.0, a3:00.0, a6:00.0 — all 4 at full PCIe Gen3 x16, symmetric 2 per socket, 13.5–13.6 GB/s links; `maya_gpus: [0, 1, 2, 3]`), `2885 / 2916 / 2916 / 2916` experts in VRAM (`1874 / 962 / 962 / 962 MiB` free in `maya-ds4`), 12,766 CPU-lane experts in 2-socket NUMA RAM (`240.0 GB`), warm short-code decode **117.3 tok/s** (`94.8%` cache hit, `performance` governor; `61.8 tok/s` at `78.9%` hit on `schedutil`), uncached prefill **1,098.4 tok/s** (9.1K) / **1,934.5 tok/s** (32.2K), `input_modalities: ["text", "image"]`. Both NVMe drives mounted: Intel P3600 (00:01.1, Gen3 x4, `/mnt/models`, 29 GB free) and Sabrent (00:1c.4, Gen2 x4, `/mnt/hfcache` + `/mnt/spare`). `maya-hy4-flash-maya-l`, `maya-dsv41-q4xl-huihui`, `maya-ik2-small`, and `maya-glm53-flash-q4xl-huihui` are configured but stopped.
+**Model (2026-12-18, Maya v1.2.21 + 0022 + 0023 + ROCm 10.4.0a20261217):** `maya-dsv41-1214-heabsy` (`heabsy/DeepSeek-V4.1-Flash-1214-Uncensored-GGUF` `MXFP4` shards 1–7 + `unsloth/DeepSeek-V4.1-Flash-1214-GGUF` `engram-IQ4_NL` + `heabsy` `dspark-BF16` + `peasantsmith` 1214 `vision`, `maya-ds4`) profile `default` on cluster `0663b08f`, port 8088 (and router `:3200`), ctx 524288 (`--tp 4`, `--reserve-mib 1024`, `--dspark on`, `--vision on`, `--experts 6`, `--prefill-chunk 24576`, `MAYA_DS4_DRAFT_DEV=1,2,3`, `MAYA_DS4_HC_MSN=0`, `DS4_FLOW_COPY_DMA=1`, `MAYA_DS4_ARENA_THP=1`), image `local-llm-runner-maya:latest` = `:v1.2.21-rocm104-tpidx` (`fbdeccaa`), **4x** RX 7900 XT (05:00.0, 08:00.0, a3:00.0, a6:00.0 — all 4 at full PCIe Gen3 x16, symmetric 2 per socket, 13.5–13.6 GB/s links; `maya_gpus: [0, 1, 2, 3]`), `2885 / 2916 / 2916 / 2916` experts in VRAM (`1874 / 962 / 962 / 962 MiB` free in `maya-ds4`), 12,766 CPU-lane experts in 2-socket NUMA RAM (`240.0 GB`), warm short-code decode **117.3 tok/s** (`94.8%` cache hit, `performance` governor; `61.8 tok/s` at `78.9%` hit on `schedutil`), uncached prefill **1,098.4 tok/s** (9.1K) / **1,934.5 tok/s** (32.2K), `input_modalities: ["text", "image"]`. Both NVMe drives mounted: Intel P3600 (00:01.1, Gen3 x4, `/mnt/models`, 29 GB free) and Sabrent (00:1c.4, Gen2 x4, `/mnt/hfcache` + `/mnt/spare`). `maya-hy4-flash-maya-l`, `maya-dsv41-q4xl-huihui`, `maya-ik2-small`, and `maya-glm53-flash-q4xl-huihui` are configured but stopped.
 
 **Hy4-Flash Maya-L args:** `--pack /mnt/models/hy4-flash-maya-l/maya-hy4 --max-context 524288 --kv q8 --tp auto --mtp --vision on --chunk 2048 --profile-out /mnt/models/hy4-flash-maya-l/maya-hy4/expert-profile.bin` (`3card`: `maya_gpus: [1, 2, 0]`; `default` 4-card ready: `maya_gpus: [0, 1, 2, 3]`); temp 0.9 / top_p 1.0, effort high.
 
@@ -29,7 +29,7 @@ temp 1.0 / top_p 0.95, effort high. All 8 full-attention FP8 KV visits stay resi
 - 0018–0021 dropped at `v1.2.17`: upstreamed (`IK2_PEER_DIRECT_SIGNAL`, `IK2_PFX`, `IK2_IQ_FAST`, `IK2_LEND`).
 - 0016 dropped at v1.1.78, 0015 dropped at v1.1.70, 0014 dropped at v1.1.67.
 
-**DS4 args (`maya-dsv41-1214-heabsy`):** `--pack /mnt/models/heabsy-dsv41-1214/MXFP4/maya-ds4 --tp 4 --reserve-mib 1024 --vision on --dspark on --mmap-experts off --experts 6 --prefill-chunk 16384` (temp 1.0 / top_p 0.95, effort high).
+**DS4 args (`maya-dsv41-1214-heabsy`):** `--pack /mnt/models/heabsy-dsv41-1214/MXFP4/maya-ds4 --tp 4 --reserve-mib 1024 --vision on --dspark on --mmap-experts off --experts 6 --prefill-chunk 24576` (temp 1.0 / top_p 0.95, effort high).
 
 **DS4 env** (profile `default`, live state `~/.local/share/local_llm/profiles.json` on ubt26):
 
@@ -64,6 +64,14 @@ DS4 (stopped) prefill ~375 tok/s at 40K warm, ~525 -> ~440 tok/s per chunk acros
 backed by 13.9 GB of pinned RAM. Indexer keys remain in VRAM. The GPU expert pools total 55.5 GiB.
 
 ## Log
+
+### 2026-12-18 `maya-dsv41-1214-heabsy`: `--prefill-chunk 16384 -> 24576`
+
+- What: A/B tested `--prefill-chunk 24576` and `32768` vs. `16384`; set `--prefill-chunk 24576` in `configs/profiles.json` and `ubt26:~/.local/share/local_llm/profiles.json` (backup: `profiles.json.bak-20261218-chunk`) and restarted cluster `0663b08f`.
+- Why: reduce two-chunk streaming overhead on 17K–24K uncached prompts without hurting 32K+ throughput or VRAM headroom.
+- Effect: `RestartCount=0`, `:8088/v1/models` healthy (`1.7 / 0.8 / 0.8 / 0.8 GB` free after run). At ~22.4K uncached: `1,160.2 tok/s` (`16384`, 2 chunks) -> **`1,349.9 tok/s`** (`24576`, 1 chunk, **+16.4%**, reply `'OK'`); at ~32.2K: **`1,926.3 tok/s`** (tied with `16384`'s `1,926.6 tok/s`, whereas `32768` regressed to `975.5 tok/s`).
+- Rollback: restore `~/.local/share/local_llm/profiles.json.bak-20261218-chunk`, revert `configs/profiles.json`, and restart cluster `0663b08f`.
+- Commit: uncommitted (pending).
 
 ### 2026-12-18 `maya-dsv41-1214-heabsy`: enable `MAYA_DS4_ARENA_THP=1`
 

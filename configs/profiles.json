@@ -2950,7 +2950,7 @@
             "--experts",
             "6",
             "--prefill-chunk",
-            "16384"
+            "24576"
           ],
           "maya_server": {
             "reasoning_effort": "high",
@@ -3024,7 +3024,7 @@
             "--experts",
             "6",
             "--prefill-chunk",
-            "16384"
+            "24576"
           ],
           "maya_server": {
             "reasoning_effort": "high",
@@ -3092,7 +3092,7 @@
             "--experts",
             "6",
             "--prefill-chunk",
-            "16384"
+            "24576"
           ],
           "maya_server": {
             "reasoning_effort": "high",
