@@ -20,7 +20,7 @@ ARG MAYA_REPO=https://github.com/mw00/project-maya.git
 # 0013 and 0017 apply unchanged to v1.2.21.
 # 0022: TP-aware in-place DMA from NUMA-split ram_part (gate/up row slice + 2D-sliced down columns) when DS4_FLOW_COPY_DMA=1.
 # 0023: TP token-sharded prefill indexer + Top-K (DS4_INDEX_TP, default ON).
-ARG MAYA_REF=e625ac9a3438a1bc647d616028f574f738eb926e
+ARG MAYA_REF=63f431a8664a8fedef13a0ab019d4e4aaea67c7f
 ARG ROCM_TARBALL=https://nightly.repo.amd.com/rocm/core/tarball/therock-dist-linux-gfx110X-all-10.4.0a20261217.tar.gz
 # the ggml maya.py's setup pins (third_party/llama.cpp)
 ARG LLAMA_CPP_COMMIT=3cf03257f219afbe7334045ff7c6a06ac68c627d
