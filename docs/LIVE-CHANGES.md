@@ -9,7 +9,7 @@ before -> after as that change's gain. The figures do not chain into one number.
 
 ## Live now
 
-**Model (2026-12-18, Maya v1.2.28 + 0013/0017/0022/0023 + ROCm 10.4.0a20261217):** `maya-dsv41-1214-heabsy` (`heabsy/DeepSeek-V4.1-Flash-1214-Uncensored-GGUF` `MXFP4` shards 1–7 + `unsloth/DeepSeek-V4.1-Flash-1214-GGUF` `engram-IQ4_NL` + `heabsy` `dspark-BF16` + `peasantsmith` 1214 `vision`, `maya-ds4`) profile `default` on cluster `0663b08f`, port 8088 (and router `:3200`), ctx 524288 (`--tp 4`, `--reserve-mib 1024`, `--dspark on`, `--vision on`, `--experts 6`, `--prefill-chunk 24576`, `MAYA_DS4_DRAFT_DEV=1,2,3`, `MAYA_DS4_HC_MSN=0`, `DS4_FLOW_COPY_DMA=1`, `MAYA_DS4_ARENA_THP=1`), image `local-llm-runner-maya:latest` = `:v1.2.28-rocm104` (`c7e1fac3`), **4x** RX 7900 XT (05:00.0, 08:00.0, a3:00.0, a6:00.0 — all 4 at full PCIe Gen3 x16, symmetric 2 per socket, 13.5–13.6 GB/s links; `maya_gpus: [0, 1, 2, 3]`), `2885 / 2916 / 2916 / 2916` experts in VRAM (`1874 / 962 / 962 / 962 MiB` free in `maya-ds4`), 12,766 CPU-lane experts in 2-socket NUMA RAM (`240.0 GB`), warm short-code decode **117.3 tok/s** (`94.8%` cache hit, `performance` governor; `61.8 tok/s` at `78.9%` hit on `schedutil`), uncached prefill **1,098.4 tok/s** (9.1K) / **1,934.5 tok/s** (32.2K), `input_modalities: ["text", "image"]`. Both NVMe drives mounted: Intel P3600 (00:01.1, Gen3 x4, `/mnt/models`, 29 GB free) and Sabrent (00:1c.4, Gen2 x4, `/mnt/hfcache` + `/mnt/spare`). `maya-hy4-flash-maya-l`, `maya-dsv41-q4xl-huihui`, `maya-ik2-small`, and `maya-glm53-flash-q4xl-huihui` are configured but stopped.
+**Model (2026-12-19, Maya v1.2.30 + 0013/0017/0022/0023 + ROCm 10.4.0a20261217):** `maya-dsv41-1214-heabsy` (`heabsy/DeepSeek-V4.1-Flash-1214-Uncensored-GGUF` `MXFP4` shards 1–7 + `unsloth/DeepSeek-V4.1-Flash-1214-GGUF` `engram-IQ4_NL` + `heabsy` `dspark-BF16` + `peasantsmith` 1214 `vision`, `maya-ds4`) profile `default` on cluster `0663b08f`, port 8088 (and router `:3200`), ctx 524288 (`--tp 4`, `--reserve-mib 1024`, `--dspark on`, `--vision on`, `--experts 6`, `--prefill-chunk 24576`, `MAYA_DS4_DRAFT_DEV=1,2,3`, `MAYA_DS4_HC_MSN=0`, `DS4_FLOW_COPY_DMA=1`, `MAYA_DS4_ARENA_THP=1`), image `local-llm-runner-maya:latest` = `:v1.2.30-rocm104` (`586be2c5`), **4x** RX 7900 XT (05:00.0, 08:00.0, a3:00.0, a6:00.0 — all 4 at full PCIe Gen3 x16, symmetric 2 per socket, 13.5–13.6 GB/s links; `maya_gpus: [0, 1, 2, 3]`), `2885 / 2916 / 2916 / 2916` experts in VRAM (`1874 / 962 / 962 / 962 MiB` free in `maya-ds4`), 12,766 CPU-lane experts in 2-socket NUMA RAM (`240.0 GB`), warm short-code decode **117.3 tok/s** (`94.8%` cache hit, `performance` governor; `61.8 tok/s` at `78.9%` hit on `schedutil`), uncached prefill **1,098.4 tok/s** (9.1K) / **1,934.5 tok/s** (32.2K), `input_modalities: ["text", "image"]`. Both NVMe drives mounted: Intel P3600 (00:01.1, Gen3 x4, `/mnt/models`, 29 GB free) and Sabrent (00:1c.4, Gen2 x4, `/mnt/hfcache` + `/mnt/spare`). `maya-hy4-flash-maya-l`, `maya-dsv41-q4xl-huihui`, `maya-ik2-small`, and `maya-glm53-flash-q4xl-huihui` are configured but stopped.
 
 **Hy4-Flash Maya-L args:** `--pack /mnt/models/hy4-flash-maya-l/maya-hy4 --max-context 524288 --kv q8 --tp auto --mtp --vision on --chunk 2048 --profile-out /mnt/models/hy4-flash-maya-l/maya-hy4/expert-profile.bin` (`3card`: `maya_gpus: [1, 2, 0]`; `default` 4-card ready: `maya_gpus: [0, 1, 2, 3]`); temp 0.9 / top_p 1.0, effort high.
 
@@ -20,8 +20,8 @@ env `IK2_KV=fp8`, `IK2_WARM=/opt/maya/src/data/expert-profile-ik2small.bin`,
 `IK2_ROOM_MB=768`, `IK2_ROOM1_MB=512`, `IK2_ATTN_RDNA=1`, `IK2_PFX=1`, `IK2_SUP=4096`, `IK2_PEER_DIRECT_SIGNAL=1`, `IK2_AHEAD=8`;
 temp 1.0 / top_p 0.95, effort high. All 8 full-attention FP8 KV visits stay resident in GPU 0 VRAM (`~4.55 GiB`) with `IK2_LEND` lending unused KV tail to hot experts (eliminating PCIe KV streaming at deep context); VRAM `19.78 / 19.93 / 19.93 GiB` × 3, `0 ms` KFD evictions.
 
-**Image:** `local-llm-runner-maya:latest` = `:v1.2.28-rocm104` (`c7e1fac3`): Maya v1.2.28 (`63f431a8`) + TheRock ROCm `10.4.0a20261217` (hipBLASLt `1.5.1`) + `inkling2v_patch.py` in `maya-vision` + patches in
-`runner/maya/patches` (cleanly applied to `v1.2.28`):
+**Image:** `local-llm-runner-maya:latest` = `:v1.2.30-rocm104` (`586be2c5`): Maya v1.2.30 (`7faecada`) + TheRock ROCm `10.4.0a20261217` (hipBLASLt `1.5.1`) + `inkling2v_patch.py` in `maya-vision` + patches in
+`runner/maya/patches` (cleanly applied to `v1.2.30`):
 - 0022: TP-aware in-place DMA from NUMA-split `ram_part` (`flow_copy_parts` for `l.nm > 1` `MXFP4`, `DS4_FLOW_COPY_DMA=1`).
 - 0023: TP token-sharded prefill indexer + Top-K (`DS4_INDEX_TP`, default ON).
 - 0013: DS4 CPU-lane read-ahead.
@@ -72,6 +72,14 @@ backed by 13.9 GB of pinned RAM. Indexer keys remain in VRAM. The GPU expert poo
 - Effect: `RestartCount=0`, `:8088/v1/models` and `:3200/v1/models` healthy; verified with live tool-call and reasoning probe.
 - Rollback: restore `~/.local/share/local_llm/profiles.json.bak-20261218-opencode`, revert `configs/profiles.json`, and restart cluster `0663b08f`.
 - Commit: uncommitted (pending).
+
+### 2026-12-19 `maya-dsv41-1214-heabsy`: upgrade Maya `v1.2.28 -> v1.2.30` (`586be2c5`)
+
+- What: updated `runner/maya/Dockerfile` `MAYA_REF` to `v1.2.30` (`7faecada4bf671c8ca103f5b5733cbdd631b56d1`), built `local-llm-runner-maya:v1.2.30-rocm104` (`586be2c5`, all 4 patches `0013`/`0017`/`0022`/`0023` applied cleanly), tagged `:latest`, and restarted cluster `0663b08f`.
+- Why: track upstream `v1.2.30` and keep PR #1831 rebased onto latest.
+- Effect: `RestartCount=0`, `:8088/v1/models` healthy (`context_length: 524288`). Cold coding smoke returned clean Python (`49` tok at `50.86 tok/s`); ~22.4K uncached prefill ran `22,442` tokens in `17,191 ms` (**`1,305.5 tok/s`**, reply `'OK'`, `1.7 / 0.8 / 0.8 / 0.8 GB` free).
+- Rollback: `docker tag local-llm-runner-maya:v1.2.28-rocm104 local-llm-runner-maya:latest`, revert `runner/maya/Dockerfile`, and restart cluster `0663b08f`.
+- Commit: this commit.
 
 ### 2026-12-18 `maya-dsv41-1214-heabsy`: upgrade Maya `v1.2.21 -> v1.2.28` (`c7e1fac3`)
 
