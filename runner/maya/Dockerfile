@@ -19,8 +19,8 @@ ARG MAYA_REPO=https://github.com/mw00/project-maya.git
 # and upstreamed ik2 HIP multi-GPU perf (0018-0021 dropped: IK2_PEER_DIRECT_SIGNAL, IK2_PFX, IK2_IQ_FAST, IK2_LEND).
 # 0013 and 0017 apply unchanged to v1.2.21.
 # 0022: TP-aware in-place DMA from NUMA-split ram_part (gate/up row slice + 2D-sliced down columns) when DS4_FLOW_COPY_DMA=1.
-# 0023: TP token-sharded prefill indexer + Top-K (DS4_INDEX_TP, default ON).
-ARG MAYA_REF=7faecada4bf671c8ca103f5b5733cbdd631b56d1
+# 0023 (TP-sharded prefill indexer) dropped at v1.2.35: superseded by upstream DS4_INDEX_SHARD (v1.2.34, default ON).
+ARG MAYA_REF=48e7fc22b7821641eaef1f323f15aa414a63a418
 ARG ROCM_TARBALL=https://nightly.repo.amd.com/rocm/core/tarball/therock-dist-linux-gfx110X-all-10.4.0a20261217.tar.gz
 # the ggml maya.py's setup pins (third_party/llama.cpp)
 ARG LLAMA_CPP_COMMIT=3cf03257f219afbe7334045ff7c6a06ac68c627d

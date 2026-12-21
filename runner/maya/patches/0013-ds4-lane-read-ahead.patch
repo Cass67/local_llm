@@ -1,8 +1,8 @@
 diff --git a/src/ds4/ds4_model.cu b/src/ds4/ds4_model.cu
-index c1313fcf..10bf0267 100644
+index 546630cb..13a40616 100644
 --- a/src/ds4/ds4_model.cu
 +++ b/src/ds4/ds4_model.cu
-@@ -1856,6 +1856,44 @@ struct Model::Impl {
+@@ -2395,6 +2395,44 @@ struct Model::Impl {
      std::vector<std::unique_ptr<fq::FitqMatDesc>> fitq_descs;   // owned FITQ device descriptors referenced by x3::Mat::raw
                                     // 32), 0 FP8
      std::atomic<int64_t> eg_rows_n{0}, eg_hits_n{0}, eg_reads_n{0}, eg_wait_ns{0}, eg_io_ns{0};
@@ -47,7 +47,7 @@ index c1313fcf..10bf0267 100644
      std::atomic<int64_t> eg_pf_rows_n{0}, eg_pf_hits_n{0}, eg_pf_reads_n{0}, eg_pf_wait_ns{0}, eg_pf_io_ns{0};
      uint16_t* h_emb = nullptr;        // the window's embedding rows
      std::vector<float> c_xh, c_xsb, c_acc, c_xhd, c_xsd, c_accd, c_yd;
-@@ -13779,6 +13817,8 @@ struct Model::Impl {
+@@ -16071,6 +16109,8 @@ struct Model::Impl {
      }
  
      void run_nodes(int n, const std::function<void(int)>* f, int ph = -1) {
@@ -56,7 +56,7 @@ index c1313fcf..10bf0267 100644
          static const bool stats = std::getenv("DS4_CPU_STATS") != nullptr;
          if (stats && ph >= 0) {   // (each job's own time, summed: the phase's work beside its wall time)
              std::function<void(int)> g[4];
-@@ -13799,6 +13839,7 @@ struct Model::Impl {
+@@ -16091,6 +16131,7 @@ struct Model::Impl {
          for (int X = 0; X < NH; ++X) pools[(size_t) X]->start(n, f[X]);
          pools[0]->help();
          for (int X = 0; X < NH; ++X) pools[(size_t) X]->wait();
@@ -64,7 +64,7 @@ index c1313fcf..10bf0267 100644
      }
  
      // a GGUF's MXFP4 experts on the CPU lane, read from the file's mapping or their copy in RAM (mx_part_ptr): each
-@@ -16183,7 +16224,7 @@ struct Model::Impl {
+@@ -18547,7 +18588,7 @@ struct Model::Impl {
              (int) n.slot.size() < n.n_exp)
              return nullptr;
          for (int e = 0; e < n.n_exp; ++e)
@@ -73,7 +73,7 @@ index c1313fcf..10bf0267 100644
          return nullptr;
      }
      // lookahead on the CPU lane: request r (layer li, seq) carries the device's guesses for the next layers - the
-@@ -19587,9 +19628,69 @@ struct Model::Impl {
+@@ -21957,9 +21998,69 @@ struct Model::Impl {
              std::fwrite(v.data(), 4, v.size(), rtrace);
          }
      }
@@ -143,8 +143,8 @@ index c1313fcf..10bf0267 100644
          auto last = std::chrono::steady_clock::now();
          // Idle (through a prompt, between requests) the thread backs off in stages instead of waking every 20 us for
          // good - a core of a server busy enough to show in `top` while nothing ran (issue #685).  A decode's routes
-@@ -19653,6 +19754,16 @@ struct Model::Impl {
-             }
+@@ -22026,6 +22127,16 @@ struct Model::Impl {
+             idle_spins = 0;
              deep = false;
              std::atomic_thread_fence(std::memory_order_acquire);
 +            LaneRec lr{};
@@ -160,7 +160,7 @@ index c1313fcf..10bf0267 100644
              const int li = layer_of[next % kRing].load(std::memory_order_acquire);
              Resp& rp = resps[next % kRing];
              const int T = std::max(1, std::min(kWin, r.T));
-@@ -19831,8 +19942,32 @@ struct Model::Impl {
+@@ -22204,8 +22315,32 @@ struct Model::Impl {
                  if (!ents.empty()) {
                      const int64_t misses0 = store ? store->counts().misses.load(std::memory_order_relaxed) : 0;
                      const double tc = now_ms();
@@ -193,7 +193,7 @@ index c1313fcf..10bf0267 100644
                      lt.c_ms = now_ms() - tc;
                      lt.n_cpu = (int) ents.size();
                      if (store && store->counts().misses.load(std::memory_order_relaxed) != misses0) lt.warm = false;
-@@ -19881,6 +20016,16 @@ struct Model::Impl {
+@@ -22255,6 +22390,16 @@ struct Model::Impl {
              std::atomic_thread_fence(std::memory_order_release);
              *(volatile unsigned*) &rp.seq = next;
              *(volatile unsigned*) lane_done = next;

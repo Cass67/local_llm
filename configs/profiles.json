@@ -2955,11 +2955,11 @@
           "maya_server": {
             "reasoning_effort": "high",
             "shared": {
-              "max_tokens": 32768
+              "max_tokens": 262144
             }
           },
           "temperature": 1.0,
-          "top_p": 0.95,
+          "top_p": 1.0,
           "maya_env": {
             "MAYA_DS4_SLOT_KEEP": "1",
             "MAYA_DS4_Q8_BATCH": "1",
@@ -3181,11 +3181,11 @@
           "maya_server": {
             "reasoning_effort": "high",
             "shared": {
-              "max_tokens": 32768
+              "max_tokens": 262144
             }
           },
           "temperature": 1.0,
-          "top_p": 0.95,
+          "top_p": 1.0,
           "mmproj": "/mnt/hfcache/maya/vision/mmproj-GLM-5.3-Flash-F16.gguf",
           "maya_vision_model": "/mnt/hfcache/maya/vision/GLM-5.3-Flash-vocab.gguf"
         },
@@ -3277,11 +3277,11 @@
           "maya_server": {
             "reasoning_effort": "high",
             "shared": {
-              "max_tokens": 32768
+              "max_tokens": 262144
             }
           },
           "temperature": 1.0,
-          "top_p": 0.95,
+          "top_p": 1.0,
           "mmproj": "/mnt/models/Inkling-2-Small/mmproj-Inkling-2-Small-F16.gguf"
         }
       }

@@ -32,7 +32,9 @@ from pathlib import Path
 MGMT = os.environ.get("LOCAL_LLM_MGMT", "http://ubt26:3100")
 ROUTER = os.environ.get("LOCAL_LLM_ROUTER", "http://ubt26:3200")
 REPO = Path(__file__).resolve().parent.parent
-AGENTS_DIR = Path(os.environ.get("AGENTS_CONFIG_DIR", Path.home() / ".config/local_llm/agents"))
+AGENTS_DIR = Path(
+    os.environ.get("AGENTS_CONFIG_DIR", Path.home() / ".config/local_llm/agents")
+)
 
 # Only providers pointing at the router get rewritten; the same file often also
 # holds cloud providers whose real limits we must not touch. The router is also
@@ -40,7 +42,10 @@ AGENTS_DIR = Path(os.environ.get("AGENTS_CONFIG_DIR", Path.home() / ".config/loc
 # that way is still a client we have to keep in sync.
 ROUTER_MARKS = tuple(
     m
-    for m in [":3200", *os.environ.get("LOCAL_LLM_ROUTER_ALIASES", "192.168.2.1:3001").split(",")]
+    for m in [
+        ":3200",
+        *os.environ.get("LOCAL_LLM_ROUTER_ALIASES", "192.168.2.1:3001").split(","),
+    ]
     if m
 )
 
@@ -76,7 +81,9 @@ def _get(url: str) -> dict:
 
 def _post(url: str, body: dict) -> dict:
     req = urllib.request.Request(  # noqa: S310 — fixed scheme
-        url, data=json.dumps(body).encode(), headers={"Content-Type": "application/json"}
+        url,
+        data=json.dumps(body).encode(),
+        headers={"Content-Type": "application/json"},
     )
     with urllib.request.urlopen(req, timeout=600) as r:  # nosec B310  # noqa: S310  # nosemgrep
         return json.load(r)
@@ -152,7 +159,11 @@ def _patch_model(m: dict, ctx: int, out: int, strip: bool) -> list[str]:
                 m[key] = want
     else:  # opencode shape
         limit = m.setdefault("limit", {})
-        for key, want in [("context", ctx), ("output", out)]:
+        cur_out = limit.get("output")
+        # Preserve an explicit higher OpenCode output ceiling (e.g. 256K for DeepSeek)
+        # while still clamping if switching to a smaller-context model.
+        want_out = min(max(cur_out, out), ctx) if isinstance(cur_out, int) else out
+        for key, want in [("context", ctx), ("output", want_out)]:
             if limit.get(key) != want:
                 changes.append(f"{key} {limit.get(key)} -> {want}")
                 limit[key] = want
@@ -188,7 +199,11 @@ def patch_file(
     # carry a "compaction" block, spelled "reserved" and handled below.
     reserve = reserve_for(ctx, out)
     comp = data.get("compaction")
-    if isinstance(comp, dict) and "reserveTokens" in comp and comp["reserveTokens"] < reserve:
+    if (
+        isinstance(comp, dict)
+        and "reserveTokens" in comp
+        and comp["reserveTokens"] < reserve
+    ):
         changes.append(f"reserveTokens {comp['reserveTokens']} -> {reserve}")
         comp["reserveTokens"] = reserve
 
@@ -208,7 +223,11 @@ def patch_file(
 
             # opencode's own compaction reserve lives at the top level.
             comp = data.get("compaction")
-            if isinstance(comp, dict) and "reserved" in comp and comp["reserved"] < reserve:
+            if (
+                isinstance(comp, dict)
+                and "reserved" in comp
+                and comp["reserved"] < reserve
+            ):
                 changes.append(f"reserved {comp.get('reserved')} -> {reserve}")
                 comp["reserved"] = reserve
 
@@ -221,11 +240,18 @@ def patch_file(
 def cmd_sync(args) -> int:
     ctx, out, models = live_limits()
     if not ctx or not out:
-        print("no running model advertises a context window — start one first", file=sys.stderr)
+        print(
+            "no running model advertises a context window — start one first",
+            file=sys.stderr,
+        )
         return 1
-    print(f"live: {', '.join(m['id'] for m in models)}  ctx={ctx} (budget) output={out}\n")
+    print(
+        f"live: {', '.join(m['id'] for m in models)}  ctx={ctx} (budget) output={out}\n"
+    )
     for path in _targets(args.seeds):
-        changes = patch_file(path, ctx, out, write=not args.dry_run, strip=args.strip_sampling)
+        changes = patch_file(
+            path, ctx, out, write=not args.dry_run, strip=args.strip_sampling
+        )
         label = str(path).replace(str(Path.home()), "~")
         print(f"{label}\n  " + ("\n  ".join(changes) if changes else "up to date"))
     if args.dry_run:
@@ -242,7 +268,9 @@ def cmd_status(args) -> int:
     print(f"{'CLIENT BUDGET':<14} ctx={ctx} output={out}")
     print("ADVERTISED")
     for m in models:
-        print(f"  {m['id']}  ctx={m.get('context_window')} max_tokens={m.get('max_tokens')}")
+        print(
+            f"  {m['id']}  ctx={m.get('context_window')} max_tokens={m.get('max_tokens')}"
+        )
 
     active = _get(f"{MGMT}/api/clusters")["clusters"]
     print("\nRUNNING")
@@ -271,7 +299,9 @@ def cmd_switch(args) -> int:
         return 1
     cluster = match[0]
 
-    print(f"starting {args.family} ({args.profile or 'default profile'}) on {cluster['name']} ...")
+    print(
+        f"starting {args.family} ({args.profile or 'default profile'}) on {cluster['name']} ..."
+    )
     res = _post(
         f"{MGMT}/api/clusters/{cluster['id']}/start",
         {"family": args.family, "profile": args.profile or ""},
@@ -310,7 +340,9 @@ def _profile_context(family: str, profile: str) -> int | None:
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("--dry-run", action="store_true", help="show changes without writing")
+    ap.add_argument(
+        "--dry-run", action="store_true", help="show changes without writing"
+    )
     ap.add_argument(
         "--seeds",
         action="store_true",
@@ -330,7 +362,9 @@ def main() -> int:
     sw.add_argument("family")
     sw.add_argument("profile", nargs="?", default="")
     sw.add_argument("--cluster", default="", help="cluster name or id")
-    sw.add_argument("--remote", default="", help="also sync agent configs on this ssh host")
+    sw.add_argument(
+        "--remote", default="", help="also sync agent configs on this ssh host"
+    )
     sw.add_argument("--remote-repo", default="~/git/local_llm")
     sw.set_defaults(func=cmd_switch)
 
