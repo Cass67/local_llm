@@ -1,0 +1,49 @@
+diff --git a/src/nemochonk/gpu/nc_gpu_backend.cu b/src/nemochonk/gpu/nc_gpu_backend.cu
+index 5ec43652..8cab1310 100644
+--- a/src/nemochonk/gpu/nc_gpu_backend.cu
++++ b/src/nemochonk/gpu/nc_gpu_backend.cu
+@@ -21142,7 +21142,7 @@ class cuda_backend final : public backend {
+         const uint64_t idx_score_row_b = (uint64_t) ((n_ctx_ + 3u) & ~3u) * sizeof(float);
+         mixed_batch_margin_config mixed_bcfg;
+         mixed_bcfg.base_batch_max = kBatchMax;
+-        mixed_bcfg.max_batch_max  = 2048;
++        mixed_bcfg.max_batch_max  = 4096;
+ #if defined(MAYA_USE_HIP)
+         const uint64_t idx_sel_row_b   = (uint64_t) topk_ * sizeof(int32_t);
+         const uint64_t idx_pre_res_b   = (n_ctx_ > 0)
+@@ -21159,7 +21159,7 @@ class cuda_backend final : public backend {
+             mixed_bcfg.enabled           = true;
+             mixed_bcfg.per_tok_bytes     = per_tok_f * sizeof(float);
+             mixed_bcfg.idx_pre_res_bytes = idx_pre_res_b;
+-            mixed_bcfg.target_batch_cap  = (int) std::min<int64_t>(2048, std::max<int64_t>(kBatchMax, (int64_t) opt.n_ubatch));
++            mixed_bcfg.target_batch_cap  = (int) std::min<int64_t>(4096, std::max<int64_t>(kBatchMax, (int64_t) opt.n_ubatch));
+             if (const char * bm_env = std::getenv("MAYA_NC_BATCH_MAX")) {
+                 mixed_bcfg.has_explicit_batch_max = true;
+                 mixed_bcfg.explicit_batch_max     = std::atoi(bm_env);
+@@ -27937,7 +27937,7 @@ class cuda_backend final : public backend {
+         ssd_keep_warm_.stop();   // (MAYA_NC_SSD_KEEP_WARM: no read of the files after this)
+         if (mixed_helper_ && !profile_path_.empty() && mixed_lookups_ > 0) {
+             save_expert_profile();
+-        } else if (any_offload_ && !mixed_helper_ && !profile_path_.empty() &&
++        } else if ((any_offload_ || tp_cpu_) && !mixed_helper_ && !profile_path_.empty() &&
+                    env_flag("MAYA_NC_PROFILE_READONLY") != 1) {
+             save_offload_expert_profile_blended();
+         }
+@@ -43730,8 +43730,16 @@ class cuda_backend final : public backend {
+                 if (presorted) {
+                     n_cpu_u = presorted_n_u;
+                 } else {
++                    int spin_it = 0;
+                     while (cudaEventQuery(tp_cpu_ev_route_) == cudaErrorNotReady) {
+-                        std::this_thread::yield();
++                        if (spin_it < 512) {
++                            ++spin_it;
++#if defined(__x86_64__) || defined(_M_X64)
++                            __builtin_ia32_pause();
++#endif
++                        } else {
++                            std::this_thread::yield();
++                        }
+                     }
+                     const cudaError_t qerr = cudaEventQuery(tp_cpu_ev_route_);
+                     if (qerr != cudaSuccess) {

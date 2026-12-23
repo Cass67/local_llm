@@ -3437,10 +3437,13 @@
             "MAYA_NC_ROUTE_WMMA": "1",
             "MAYA_NC_SLOT_KEEP": "1",
             "MAYA_NC_TP_CPU": "1",
-            "MAYA_NC_TP_MIXED_ROOM_MIB": "3300,3300,3300,3300",
+            "MAYA_NC_TP_MIXED_ROOM_MIB": "3200,3200,3200,3200",
             "MAYA_NC_SETDEV_CACHE": "1",
             "MAYA_NC_DECODE_NOSYNC": "1",
-            "MAYA_NC_TP_CPU_STAGE_PCT": "75"
+            "MAYA_NC_TP_CPU_STAGE_PCT": "75",
+            "MAYA_NC_BATCH_MAX": "4096",
+            "MAYA_NC_RAM_SKIP_W": "0.16",
+            "MAYA_NC_EXPERT_PROFILE_OUT": "/mnt/models/nemochonk-flash-bspar-pruned-q8/maya-nemochonk/expert-profile.bin"
           }
         },
         "layersplit": {

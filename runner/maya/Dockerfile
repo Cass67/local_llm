@@ -34,6 +34,9 @@ ARG MAYA_REPO=https://github.com/mw00/project-maya.git
 # 0035 (PR #2120): opt-in MAYA_NC_VISION_GPU to pin NemoChonk on-demand vision tower to a chosen GPU.
 # 0036: per-layer routed expert width (hp.n_ff_exp[il]) in maya-nemochonk for dead-neuron width-pruned Flash GGUFs.
 # 0037: opt-in MAYA_NC_TP_CPU=1 (TP across discrete GPUs + whole VRAM experts + CPU-RAM overflow via mxfp4_moe_cpu_batch).
+# 0038: opt-in MAYA_NC_RAM_SKIP_W (lossy decode CPU-lane tail-skip, DS4 parity) + tp_cpu_ expert-hit profiling.
+# 0039: unlock MAYA_NC_BATCH_MAX=4096, save tp_cpu_ expert profile on exit, and pause-spin tp_cpu_ route poll.
+# 0040: unlock MAYA_NC_BATCH_MAX=8192, deepen tp_cpu prefill staging (3 banks x 8 experts/GPU), and CPU-lane prefetch.
 ARG MAYA_REF=48e7fc22b7821641eaef1f323f15aa414a63a418
 ARG ROCM_TARBALL=https://nightly.repo.amd.com/rocm/core/tarball/therock-dist-linux-gfx110X-all-10.4.0a20261217.tar.gz
 # the ggml maya.py's setup pins (third_party/llama.cpp)
