@@ -20,6 +20,20 @@ ARG MAYA_REPO=https://github.com/mw00/project-maya.git
 # 0013 and 0017 apply unchanged to v1.2.21.
 # 0022: TP-aware in-place DMA from NUMA-split ram_part (gate/up row slice + 2D-sliced down columns) when DS4_FLOW_COPY_DMA=1.
 # 0023 (TP-sharded prefill indexer) dropped at v1.2.35: superseded by upstream DS4_INDEX_SHARD (v1.2.34, default ON).
+# 0024 (PR #1999): equalize TP prompt ring_n across uneven ranks + disable THP on YOCO backup buffers.
+# 0025 (PR #1877): ROCm persistent pinned host staging for vision I/O, checkpoints, slots, and logits.
+# 0026 (PR #1974): vectorize mx_combine_kernel to float4 with shared plan metadata (bit-exact).
+# 0027 (PR #1764): hoist MXFP4 E2M1 dequantization across windows + reuse DS4_HC_FUSE pre-quantized Q8_0 activations.
+# 0028 (PR #2014): DSpark sampled parallel head-group launch, sampled 2-block chaining (DS4_DSPARK_CHAIN), coarse top-k sampler.
+# 0029 (PR #1975): opt-in HIP TP-4 P2P AR (MAYA_DS4_AR_P2P_HIP), BF16 AR wire (DS4_AR_BF16_PREFILL/DECODE), HIP Q8_0 reg GEMV (MAYA_IQ_MV_REG_HIP).
+# 0030 (PR #1932): opt-in DS4_ENGRAM_INTERLEAVE=1 for 2-socket NUMA-balanced locked Engram.
+# 0031 (PR #1962): opt-in DS4_PREFILL_CPU_MAX for overlapped CPU lane on cold prefill experts.
+# 0032 (Strata ds4_attn_split.cuh): opt-in MAYA_DS4_ATTN_SPLIT=1 portable Split-KV sparse decode attention (CUDA + HIP Wave32).
+# 0033 (Strata PR #5877): opt-in MAYA_DS4_LEARN_STARTS=1 learned starts for coding-agent prefixes.
+# 0034 (PR #2126): pepuscz NemoChonk RDNA3 Flash stack (#1979-#1987, #2013, #2075-#2077, #2084, #2125, #2126: WMMA decode indexer, Q4/Q8 indexer, KV_RING_TAPER, KV_MIRROR, shared host KV, LIVE_FILE, EXL3 Flash).
+# 0035 (PR #2120): opt-in MAYA_NC_VISION_GPU to pin NemoChonk on-demand vision tower to a chosen GPU.
+# 0036: per-layer routed expert width (hp.n_ff_exp[il]) in maya-nemochonk for dead-neuron width-pruned Flash GGUFs.
+# 0037: opt-in MAYA_NC_TP_CPU=1 (TP across discrete GPUs + whole VRAM experts + CPU-RAM overflow via mxfp4_moe_cpu_batch).
 ARG MAYA_REF=48e7fc22b7821641eaef1f323f15aa414a63a418
 ARG ROCM_TARBALL=https://nightly.repo.amd.com/rocm/core/tarball/therock-dist-linux-gfx110X-all-10.4.0a20261217.tar.gz
 # the ggml maya.py's setup pins (third_party/llama.cpp)
@@ -74,8 +88,8 @@ RUN set -e; cd /opt/maya/src; root=/opt/rocm; \
       -DCMAKE_HIP_COMPILER="$root/llvm/bin/clang++" -DCMAKE_PREFIX_PATH="$root" \
       -DMAYA_GGML_DIR=/opt/maya/src/third_party/llama.cpp \
       "-DCMAKE_HIP_FLAGS=--rocm-path=$root --rocm-device-lib-path=$root/lib/llvm/amdgcn/bitcode"; \
-    cmake --build build-hip --target maya maya-ds4 maya-mm3 maya-hy4 maya-ik2 ds4_index_score_tc -j"$BUILD_JOBS"; \
-    mkdir -p engine && cp build-hip/maya build-hip/maya-ds4 build-hip/maya-mm3 build-hip/maya-hy4 build-hip/maya-ik2 build-hip/ds4_index_score_tc engine/ && rm -rf build-hip
+    cmake --build build-hip --target maya maya-ds4 maya-mm3 maya-hy4 maya-ik2 maya-nemochonk ds4_index_score_tc -j"$BUILD_JOBS"; \
+    mkdir -p engine && cp build-hip/maya build-hip/maya-ds4 build-hip/maya-mm3 build-hip/maya-hy4 build-hip/maya-ik2 build-hip/maya-nemochonk build-hip/ds4_index_score_tc engine/ && rm -rf build-hip
 
 # The GLM CPU image encoder (docs/AMD_MAYA.md): llama.cpp mtmd. DeepSeek uses its native GPU tower.
 # with Maya's GLM-5.3-Flash patch, CPU only, static. Patched after the engine build so the engine's MMQ sources stay

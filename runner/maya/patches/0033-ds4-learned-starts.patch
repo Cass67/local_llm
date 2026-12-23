@@ -1,0 +1,182 @@
+diff --git a/src/ds4/ds4_main.cpp b/src/ds4/ds4_main.cpp
+index 073da5b7..b39878b6 100644
+--- a/src/ds4/ds4_main.cpp
++++ b/src/ds4/ds4_main.cpp
+@@ -1418,6 +1418,22 @@ int serve(maya::ds4::Model& m, const std::string& eos_list, bool spec, float con
+                      std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count());
+         return true;
+     };
++    // LEARNED STARTS (opt-in: MAYA_DS4_LEARN_STARTS=1 / DS4_LEARN_STARTS=1; unset or 0: off).
++    // Compares a new conversation against what the engine already knows (current state, kept slots, kept starts);
++    // when its read would start at least LEARN_MIN (2048) tokens before the divergence point, keeps one more
++    // restore point LEARN_BACK (8) tokens short of divergence and saves it apart via prefix_keep().
++    static const bool learn_starts = [] {
++        const char* v = ds4_env("DS4_LEARN_STARTS");
++        return v != nullptr && std::atoi(v) != 0;
++    }();
++    static const size_t learn_min = [] {
++        const char* v = ds4_env("DS4_LEARN_MIN");
++        return (size_t) std::max(64.0, v != nullptr && *v ? std::strtod(v, nullptr) : 2048.0);
++    }();
++    static const size_t learn_back = [] {
++        const char* v = ds4_env("DS4_LEARN_BACK");
++        return (size_t) std::max(0.0, v != nullptr && *v ? std::strtod(v, nullptr) : 8.0);
++    }();
+     if (slot_max > 0) {
+         slot_dir = std::getenv("MAYA_DS4_SLOT_DIR") ? std::filesystem::path(std::getenv("MAYA_DS4_SLOT_DIR"))
+                                                       : std::filesystem::path(pack) / "slots";
+@@ -1622,6 +1638,7 @@ int serve(maya::ds4::Model& m, const std::string& eos_list, bool spec, float con
+         size_t next_cut = 0;                     // (the next of them)
+         // the tail point the read stops at (-1: none) and what the read spent before it and after it (TailCost)
+         int64_t tail_at = -1;
++        int64_t learn_at = -1;   // (MAYA_DS4_LEARN_STARTS: learned start kept apart via prefix_keep, -1: none)
+         double ms_main = 0.0, ms_tail = 0.0;
+         bool tail_batched = false;
+     };
+@@ -1921,6 +1938,28 @@ int serve(maya::ds4::Model& m, const std::string& eos_list, bool spec, float con
+                              m.marks_cap(), (double) m.check_bytes() / 1e6);
+             said = true;
+         }
++        // learned start (MAYA_DS4_LEARN_STARTS=1): first token where this prompt parts from the furthest known state
++        P.learn_at = -1;
++        if (learn_starts && !continued && !abl && !r.cold && prefix_max > 0 && m.marks_cap() > 0 && pics.empty() &&
++            r.ids.size() > 2) {
++            const size_t total = r.ids.size();
++            const auto agrees = [&](const std::vector<int32_t>& t) {
++                const size_t lim = std::min(t.size(), total - 2);
++                size_t k = 0;
++                while (k < lim && t[k] == r.ids[k]) ++k;
++                return k;
++            };
++            size_t parts = std::min(c, total - 2);
++            for (const Slot& sl : slots) parts = std::max(parts, agrees(sl.tokens));
++            for (const Prefix& pf : prefixes) parts = std::max(parts, agrees(pf.tokens));
++            P.learn_at = maya::ds4::learn_point(cuts, (int64_t) parts, (int64_t) from, (int64_t) total,
++                                                (int64_t) learn_back, (int64_t) learn_min, (int64_t) prefix_min,
++                                                m.marks_cap());
++            if (P.learn_at >= 0)
++                std::fprintf(stderr, "ds4: this prompt parts at token %zu from one the engine knows and its read "
++                                     "starts at %zu: keeping a start at %lld\n",
++                             parts, from, (long long) P.learn_at);
++        }
+         P.next_cut = 0;
+         if (!cuts.empty() && cuts[0].pos == (int64_t) from) m.mark(cuts[P.next_cut++].shared);   // (the state as it is)
+         return true;
+@@ -1976,10 +2015,11 @@ int serve(maya::ds4::Model& m, const std::string& eos_list, bool spec, float con
+             //  CPU lane's experts streamed for it: a point near the prompt's tail read alone cost as much as the rest)
+             std::vector<std::pair<int64_t, bool>> inner;
+             const size_t rest = total - P.done;
+-            // (not past a shared start a read from token 0 reaches first: the read stops there, and its state is kept
+-            //  apart for new conversations - prefix_keep keeps the state the model holds then)
+-            const bool start_kept = prefix_max > 0 && P.from == 0 && P.next_cut == 0 && P.next_cut < P.cuts.size() &&
+-                                    P.cuts[0].shared && (size_t) P.cuts[0].pos >= prefix_min;
++            // (not past a shared start a read from token 0 reaches first, or a learned start: the read stops there,
++            //  and its state is kept apart for new conversations - prefix_keep keeps the state the model holds then)
++            const bool start_kept = (prefix_max > 0 && P.from == 0 && P.next_cut == 0 && P.next_cut < P.cuts.size() &&
++                                     P.cuts[0].shared && (size_t) P.cuts[0].pos >= prefix_min) ||
++                                    (P.learn_at >= 0 && P.next_cut < P.cuts.size() && P.cuts[P.next_cut].pos <= P.learn_at);
+             if (P.next_cut < P.cuts.size() && !start_kept && rest <= (size_t) m.feed_unit() &&
+                 rest <= piece - (P.done - start)) {
+                 const size_t span = last_window ? (rest > 1 ? rest - 1 : 0) : rest;
+@@ -2062,6 +2102,10 @@ int serve(maya::ds4::Model& m, const std::string& eos_list, bool spec, float con
+                 bool pic = false;
+                 for (const Pic& q : P.pics) pic = pic || (size_t) q.start < P.done;
+                 if (sh && P.from == 0 && P.next_cut == 0 && !pic) prefix_keep();
++                if (P.learn_at >= 0 && (int64_t) P.done == P.learn_at && !pic) {
++                    prefix_keep();
++                    P.learn_at = -1;
++                }
+                 ++P.next_cut;
+             }
+             if (ok && (P.done >= P.next_pp || P.done == total)) {
+diff --git a/src/ds4/ds4_marks.hpp b/src/ds4/ds4_marks.hpp
+index 29acc30e..0a5fefc8 100644
+--- a/src/ds4/ds4_marks.hpp
++++ b/src/ds4/ds4_marks.hpp
+@@ -71,6 +71,48 @@ inline std::vector<MarkAt> mark_plan(const std::vector<int64_t>& asked, int64_t
+     return out;
+ }
+ 
++// A learned start (MAYA_DS4_LEARN_STARTS / DS4_LEARN_STARTS; ported from Strata #5877).
++// The shared start a request names ends with the system prompt and its tools, but a new conversation often shares
++// more with an earlier one: a coding agent that opens every session with the same instructions in its first user
++// message parts from the last session only where its own first words begin.  `parts` is the first token at which
++// the prompt differs from the furthest of what the engine knows (the conversation it sets aside, the kept
++// conversations, the kept starts).  When the read of tokens [from, total) starts at least `least` tokens before
++// the point `back` tokens short of that place (the tokenizer may merge across it), the read keeps one more restore
++// point there, and the serve loop keeps the state at it apart like a shared start, so the next prompt that begins
++// the same way reads only what follows.
++// Returns the position (one of `cuts` then, added in order if it was not there), or -1: none.
++inline int64_t learn_point(std::vector<MarkAt>& cuts, int64_t parts, int64_t from, int64_t total, int64_t back,
++                           int64_t least, int64_t floor, int cap, int64_t gap = 16) {
++    if (cap <= 0 || parts - back - from < least || parts - back < floor) return -1;
++    int64_t at = parts - back;
++    const auto stand_in = [&]() {
++        for (const MarkAt& c : cuts)
++            if (c.pos <= at && at - c.pos < gap) {
++                at = c.pos;
++                return true;
++            }
++        return false;
++    };
++    bool have = stand_in();
++    if (!have) {
++        for (const MarkAt& c : cuts)   // (in order: the first one after `at` is the nearest)
++            if (c.pos > at && c.pos - at < gap) {
++                at = c.pos - gap;
++                break;
++            }
++        have = stand_in();
++    }
++    if (at - from < gap || at >= total - 1) return -1;
++    if (!have) {
++        for (const MarkAt& c : cuts)
++            if (c.shared && c.pos > at) return -1;
++        if ((int) cuts.size() >= cap) return -1;
++        cuts.insert(std::upper_bound(cuts.begin(), cuts.end(), at, [](int64_t p, const MarkAt& c) { return p < c.pos; }),
++                    MarkAt{at, false});
++    }
++    return at;
++}
++
+ // A scheduled piece can carry a short stretch past the tail mark without
+ // changing its endpoint. The mark must be strictly before the last token
+ // of the read, and the part before it must already fill a prompt chunk.
+diff --git a/tests/ds4_marks_test.cpp b/tests/ds4_marks_test.cpp
+index e8b71b4b..3bf83f57 100644
+--- a/tests/ds4_marks_test.cpp
++++ b/tests/ds4_marks_test.cpp
+@@ -314,6 +314,33 @@ int main() {
+         assert(last_window_enabled(nullptr, false, "1"));
+         assert(!last_window_enabled(nullptr, false, "0"));
+     }
++    {   // learn_point (MAYA_DS4_LEARN_STARTS): one more restore point where a prompt parts from one the engine knows
++        using maya::ds4::learn_point;
++        std::vector<MarkAt> cuts = {{9000, true}, {48000, false}};
++        assert(learn_point(cuts, 22000, 9000, 49000, 8, 2048, 1024, 16) == 21992);
++        assert(cuts.size() == 3 && cuts[1].pos == 21992 && !cuts[1].shared);
++        cuts = {{9000, true}};
++        assert(learn_point(cuts, 10500, 9000, 49000, 8, 2048, 1024, 16) == -1 && cuts.size() == 1);
++        cuts = {{9000, true}, {21985, false}, {48000, false}};
++        assert(learn_point(cuts, 22000, 9000, 49000, 8, 2048, 1024, 16) == 21985 && cuts.size() == 3);
++        cuts = {{9000, true}, {22001, false}, {48000, false}};
++        assert(learn_point(cuts, 22000, 9000, 49000, 8, 2048, 1024, 16) == 21985);
++        assert(cuts.size() == 4 && cuts[1].pos == 21985 && cuts[2].pos == 22001);
++        cuts = {{9000, true}, {21975, false}, {22001, false}};
++        assert(learn_point(cuts, 22000, 9000, 49000, 8, 2048, 1024, 16) == 21975 && cuts.size() == 3);
++        cuts = {{9000, true}, {48000, false}};
++        assert(learn_point(cuts, 5000, 0, 49000, 8, 2048, 1024, 16) == -1 && cuts.size() == 2);
++        cuts = {{9000, true}, {30000, false}};
++        assert(learn_point(cuts, 22000, 9000, 49000, 8, 2048, 1024, 2) == -1 && cuts.size() == 2);
++        cuts = {};
++        assert(learn_point(cuts, 900, 0, 49000, 8, 512, 1024, 16) == -1 && cuts.empty());
++        cuts = {};
++        assert(learn_point(cuts, 3000, 0, 3001, 0, 512, 1024, 16) == -1 && cuts.empty());
++        cuts = {{9000, true}};
++        assert(learn_point(cuts, 9020, 9000, 49000, 8, 0, 1024, 16) == -1 && cuts.size() == 1);
++        cuts = {};
++        assert(learn_point(cuts, 22000, 9000, 49000, 8, 2048, 1024, 0) == -1);
++    }
+     std::printf("ds4_marks_test: ok\n");
+     return 0;
+ }

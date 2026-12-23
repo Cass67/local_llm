@@ -1,0 +1,347 @@
+diff --git a/src/ds4/ds4_attn_split.cuh b/src/ds4/ds4_attn_split.cuh
+new file mode 100644
+index 00000000..7545f377
+--- /dev/null
++++ b/src/ds4/ds4_attn_split.cuh
+@@ -0,0 +1,231 @@
++// src/ds4/ds4_attn_split.cuh - split-KV ("flash-decoding") version of DeepSeek-V4.1's sparse attention for decode
++// (T = 1) and DSpark verify windows (T = 2..8): d = 512, MQA (K = V), window rows (BF16) + selected compressed rows
++// (kKvFp4: E2M1 codes + E4M3 scales per 16) + a learned sink logit per head.
++// Ported from Strata (https://github.com/Niko1221/Strata, MIT) for Project Maya (CUDA + AMD HIP Wave32).
++//
++// Phase 1 (attn_part): block (head group, chunk, query) decodes R rows straight to BF16 in shared memory (dropping
++// the separate unpack_sel_kernel global-memory pass), computes scores for G heads (warp per row, 16 values/lane,
++// shuffle reduction), local softmax, and partial outputs -> scratch {m, l, o[512]} per (query, head, chunk).
++// Phase 2 (attn_merge): block (head, query) merges chunks and the learned sink.
++// Plain C++ (no PTX), shuffles and shared memory only: compiles identically on CUDA and HIP Wave32 (gfx11/gfx12).
++#pragma once
++
++#include "ds4_pdl.cuh"
++#include "ds4_kernels.cuh"
++#include "ds4_numerics.cuh"
++#include <cuda_fp16.h>
++
++namespace maya::ds4 {
++namespace attnsplit {
++
++__device__ __forceinline__ uint16_t f2bf_exact(float f) { return (uint16_t) (__float_as_uint(f) >> 16); }
++__device__ __forceinline__ float e2m1_x2p14(uint32_t c) {
++    return __half2float(__ushort_as_half((unsigned short) (((c & 8u) << 12) | ((c & 7u) << 9))));
++}
++__device__ __forceinline__ float wsum(float v) {
++#pragma unroll
++    for (int o = 16; o > 0; o >>= 1) v += __shfl_xor_sync(0xffffffffu, v, o);
++    return v;
++}
++__device__ __forceinline__ float wmax(float v) {
++#pragma unroll
++    for (int o = 16; o > 0; o >>= 1) v = fmaxf(v, __shfl_xor_sync(0xffffffffu, v, o));
++    return v;
++}
++
++// d = 512 only (a thread owns 2 output values, a lane 16 values of a row; 8 warps = 256 threads)
++template <int G, int R>
++__global__ void __launch_bounds__(256) attn_part(const float* __restrict__ q, const uint16_t* __restrict__ win,
++                                                 const uint8_t* __restrict__ ckv, size_t ckv_row_bytes,
++                                                 const int* __restrict__ sel, int sel_stride, AttnRows ar, int heads,
++                                                 float scale, float* __restrict__ part, float* __restrict__ ml,
++                                                 int nsplit) {
++    constexpr int D = 512;
++    __shared__ __align__(16) uint16_t rows[R][D];
++    __shared__ float sc[G][R];
++    __shared__ float4 pr[R][(G + 3) / 4];
++    __shared__ float mloc[G], lloc[G];
++    const int hg = blockIdx.x, chunk = blockIdx.y, t = blockIdx.z;
++    const int n_win = ar.nwin[t], n_sel = ar.nsel[t], total = n_win + n_sel;
++    const int j0 = chunk * R;
++    if (j0 >= total) return;
++    const int nr = min(R, total - j0);
++    const int lane = threadIdx.x & 31, wp = threadIdx.x >> 5;
++    // q of this block's heads: lane's 16 values per head in registers (issued first to overlap row loads)
++    float qv[G][16];
++#pragma unroll
++    for (int g = 0; g < G; ++g) {
++        const float4* qp = (const float4*) (q + ((size_t) t * heads + hg * G + g) * D + lane * 16);
++#pragma unroll
++        for (int i = 0; i < 4; ++i) {
++            const float4 v = qp[i];
++            qv[g][4 * i] = v.x;
++            qv[g][4 * i + 1] = v.y;
++            qv[g][4 * i + 2] = v.z;
++            qv[g][4 * i + 3] = v.w;
++        }
++    }
++    // ---- stage rows: warp per row, lane = 16 values; issue all loads before conversion
++    constexpr int RPW = (R + 7) / 8;
++    uint4 wa[RPW][2];
++    uint2 cwv[RPW];
++    uint32_t sbv[RPW];
++    int rowoff[RPW];
++#pragma unroll
++    for (int i = 0; i < RPW; ++i) {
++        const int jj = wp + 8 * i, j = j0 + jj;
++        rowoff[i] = -1;
++        if (jj < nr) {
++            if (j < n_win) {
++                const uint4* src = (const uint4*) (win + (size_t) (ar.win0[t] + j) * D + lane * 16);
++                wa[i][0] = src[0];
++                wa[i][1] = src[1];
++            } else {
++                rowoff[i] = sel[(size_t) t * sel_stride + (j - n_win)];
++            }
++        }
++    }
++#pragma unroll
++    for (int i = 0; i < RPW; ++i)
++        if (rowoff[i] >= 0) {
++            const uint8_t* r = ckv + (size_t) rowoff[i] * ckv_row_bytes;
++            cwv[i] = *(const uint2*) (r + lane * 8);
++            sbv[i] = r[D / 2 + lane];
++        }
++#pragma unroll
++    for (int i = 0; i < RPW; ++i) {
++        const int jj = wp + 8 * i;
++        if (jj >= nr) continue;
++        uint4* dst = (uint4*) &rows[jj][lane * 16];
++        if (rowoff[i] < 0) {
++            dst[0] = wa[i][0];
++            dst[1] = wa[i][1];
++        } else {
++            const float s = e4m3_value((uint8_t) sbv[i]) * 16384.0f;   // (nibbles decode to value * 2^-14)
++            uint32_t o[8];
++#pragma unroll
++            for (int w = 0; w < 2; ++w) {
++                const uint32_t c = w ? cwv[i].y : cwv[i].x;
++#pragma unroll
++                for (int x = 0; x < 4; ++x) {
++                    const uint32_t b = c >> (8 * x);
++                    const uint16_t lo = f2bf_exact(e2m1_x2p14(b) * s);
++                    const uint16_t hi = f2bf_exact(e2m1_x2p14(b >> 4) * s);
++                    o[4 * w + x] = (uint32_t) lo | ((uint32_t) hi << 16);
++                }
++            }
++            dst[0] = make_uint4(o[0], o[1], o[2], o[3]);
++            dst[1] = make_uint4(o[4], o[5], o[6], o[7]);
++        }
++    }
++    __syncthreads();
++    // ---- scores
++    for (int jj = wp; jj < nr; jj += 8) {
++        const uint4 a = *(const uint4*) &rows[jj][lane * 16], b = *(const uint4*) &rows[jj][lane * 16 + 8];
++        float kv[16];
++        const uint32_t w[8] = {a.x, a.y, a.z, a.w, b.x, b.y, b.z, b.w};
++#pragma unroll
++        for (int i = 0; i < 8; ++i) {
++            kv[2 * i] = __uint_as_float(w[i] << 16);
++            kv[2 * i + 1] = __uint_as_float(w[i] & 0xffff0000u);
++        }
++#pragma unroll
++        for (int g = 0; g < G; ++g) {
++            float s = 0.f;
++#pragma unroll
++            for (int i = 0; i < 16; ++i) s += qv[g][i] * kv[i];
++            s = wsum(s);
++            if (lane == 0) sc[g][jj] = s * scale;
++        }
++    }
++    __syncthreads();
++    // ---- local softmax: warp g handles head g
++    if (wp < G) {
++        float m = -INFINITY;
++        for (int j = lane; j < nr; j += 32) m = fmaxf(m, sc[wp][j]);
++        m = wmax(m);
++        float l = 0.f;
++        for (int j = lane; j < nr; j += 32) {
++            const float p = __expf(sc[wp][j] - m);
++            sc[wp][j] = p;
++            l += p;
++        }
++        l = wsum(l);
++        if (lane == 0) {
++            mloc[wp] = m;
++            lloc[wp] = l;
++        }
++    }
++    __syncthreads();
++    for (int i = threadIdx.x; i < nr * G; i += 256) {
++        const int j = i / G, g = i % G;
++        ((float*) &pr[j][0])[g] = sc[g][j];
++    }
++    __syncthreads();
++    // ---- partial output: thread = values 2*tid, 2*tid + 1 of every head
++    float o0[G], o1[G];
++#pragma unroll
++    for (int g = 0; g < G; ++g) o0[g] = o1[g] = 0.f;
++    const int c = threadIdx.x * 2;
++    for (int j = 0; j < nr; ++j) {
++        const uint32_t kw = *(const uint32_t*) &rows[j][c];
++        const float k0 = __uint_as_float(kw << 16), k1 = __uint_as_float(kw & 0xffff0000u);
++        const float* p = (const float*) &pr[j][0];
++#pragma unroll
++        for (int g = 0; g < G; ++g) {
++            o0[g] += p[g] * k0;
++            o1[g] += p[g] * k1;
++        }
++    }
++#pragma unroll
++    for (int g = 0; g < G; ++g) {
++        const size_t bi = ((size_t) t * heads + hg * G + g) * nsplit + chunk;
++        *(float2*) (part + bi * D + c) = make_float2(o0[g], o1[g]);
++        if (threadIdx.x == 0) {
++            ml[bi * 2] = mloc[g];
++            ml[bi * 2 + 1] = lloc[g];
++        }
++    }
++}
++
++__global__ void __launch_bounds__(256) attn_merge(const float* __restrict__ part, const float* __restrict__ ml,
++                                                  const float* __restrict__ sink, int heads, int nsplit, int R,
++                                                  AttnRows ar, float* __restrict__ out) {
++    constexpr int D = 512;
++    const int h = blockIdx.x, t = blockIdx.y;
++    const int total = ar.nwin[t] + ar.nsel[t];
++    const int ns = (total + R - 1) / R;
++    const size_t base = ((size_t) t * heads + h) * nsplit;
++    float M = sink[h];
++    for (int s = 0; s < ns; ++s) M = fmaxf(M, ml[(base + s) * 2]);
++    float den = __expf(sink[h] - M);
++    for (int s = 0; s < ns; ++s) den += ml[(base + s) * 2 + 1] * __expf(ml[(base + s) * 2] - M);
++    const int c = threadIdx.x * 2;
++    float a0 = 0.f, a1 = 0.f;
++    for (int s = 0; s < ns; ++s) {
++        const float w = __expf(ml[(base + s) * 2] - M);
++        const float2 v = *(const float2*) (part + (base + s) * D + c);
++        a0 += w * v.x;
++        a1 += w * v.y;
++    }
++    *(float2*) (out + ((size_t) t * heads + h) * D + c) = make_float2(a0 / den, a1 / den);
++}
++
++struct AttnSplitScratch {
++    float* part = nullptr;   // [max_t][heads][nsplit][512]
++    float* ml = nullptr;     // [max_t][heads][nsplit][2]
++    int nsplit = 0, max_t = 0, heads = 0;
++};
++
++template <int G, int R>
++void sparse_attn_split(const float* q, const uint16_t* win, const uint8_t* ckv, size_t ckv_row_bytes, const int* sel,
++                       int sel_stride, const AttnRows& ar, const float* sink, int heads, int T, float scale, float* out,
++                       const AttnSplitScratch& sc, int total_max, cudaStream_t s) {
++    const int nsplit = (total_max + R - 1) / R;
++    pdl_launch(attn_part<G, R>, dim3(heads / G, nsplit, T), 256, 0, s, q, win, ckv, ckv_row_bytes, sel, sel_stride, ar,
++               heads, scale, sc.part, sc.ml, sc.nsplit);
++    pdl_launch(attn_merge, dim3(heads, T), 256, 0, s, sc.part, sc.ml, sink, heads, sc.nsplit, R, ar, out);
++}
++
++}  // namespace attnsplit
++}  // namespace maya::ds4
+diff --git a/src/ds4/ds4_kernels.cu b/src/ds4/ds4_kernels.cu
+index 18ce5a35..9dcbb3bc 100644
+--- a/src/ds4/ds4_kernels.cu
++++ b/src/ds4/ds4_kernels.cu
+@@ -11,6 +11,7 @@
+ #endif
+ #include "ds4_numerics.cuh"
+ #include "ds4_q6k.cuh"
++#include "ds4_attn_split.cuh"
+ #include "ds4_pool.hpp"
+ 
+ #include <cuda_fp16.h>
+@@ -32,6 +33,7 @@
+ #include <vector>
+ #include <chrono>
+ #include <memory>
++#include <map>
+ #include <thread>
+ #include <mutex>
+ #include <deque>
+@@ -8347,6 +8349,63 @@ bool attn_few(int T, int sel_stride, const AttnScratch* scr) {
+ bool sparse_attn_wmma_ready(int heads, int d) {
+     return d == 512 && heads > 0 && (heads % 16) == 0 && attn_wmma_now();
+ }
++namespace {
++constexpr int kSplitR = 32;
++constexpr int kSplitMaxT = 8;
++constexpr int kSplitCap = 128;   // up to 4096 KV rows (1024 window + 2048 selected + margin)
++
++bool attn_split_enabled() {
++    static const bool on = [] {
++        const char* e = std::getenv("MAYA_DS4_ATTN_SPLIT");
++        if (e == nullptr) e = std::getenv("DS4_ATTN_SPLIT");
++        return e != nullptr && std::atoi(e) != 0;
++    }();
++    if (!on) return false;
++#if defined(MAYA_USE_HIP)
++    static std::atomic<int> w32[64];
++    int dev = 0;
++    if (cudaGetDevice(&dev) != cudaSuccess || dev < 0 || dev >= 64) return false;
++    int v = w32[dev].load(std::memory_order_relaxed);
++    if (v == 0) {
++        cudaDeviceProp p{};
++        v = (cudaGetDeviceProperties(&p, dev) == cudaSuccess && p.warpSize == 32) ? 2 : 1;
++        w32[dev].store(v, std::memory_order_relaxed);
++    }
++    return v == 2;
++#else
++    return true;
++#endif
++}
++
++attnsplit::AttnSplitScratch attn_split_scratch(cudaStream_t s, int heads) {
++    static std::mutex mu;
++    static std::map<std::pair<int, cudaStream_t>, attnsplit::AttnSplitScratch> m;
++    int dev = 0;
++    if (cudaGetDevice(&dev) != cudaSuccess) return {};
++    std::lock_guard<std::mutex> lk(mu);
++    auto it = m.find({dev, s});
++    if (it != m.end() && it->second.heads >= heads) return it->second;
++    cudaStreamCaptureStatus cap = cudaStreamCaptureStatusNone;
++    if (cudaStreamIsCapturing(s, &cap) == cudaSuccess && cap != cudaStreamCaptureStatusNone) return {};
++    if (it != m.end()) {
++        if (it->second.part != nullptr) cudaFree(it->second.part);
++        if (it->second.ml != nullptr) cudaFree(it->second.ml);
++    }
++    attnsplit::AttnSplitScratch sc;
++    sc.nsplit = kSplitCap;
++    sc.max_t = kSplitMaxT;
++    sc.heads = heads;
++    const size_t np = (size_t) kSplitMaxT * heads * kSplitCap;
++    if (cudaMalloc((void**) &sc.part, np * 512 * sizeof(float)) != cudaSuccess ||
++        cudaMalloc((void**) &sc.ml, np * 2 * sizeof(float)) != cudaSuccess) {
++        cudaGetLastError();
++        if (sc.part != nullptr) cudaFree(sc.part);
++        sc = attnsplit::AttnSplitScratch{};
++    }
++    m[{dev, s}] = sc;
++    return sc;
++}
++}  // namespace
+ void sparse_attn(const float* q, const uint16_t* win, const void* ckv, const int* sel, int sel_stride,
+                  const AttnRows& a, const float* sink, int heads, int d, int T, float scale, float* out, cudaStream_t s,
+                  int ckv_fmt, int heads_per_block, const AttnScratch* scr, const Finish* fin, bool* fin_done,
+@@ -8421,6 +8480,25 @@ void sparse_attn(const float* q, const uint16_t* win, const void* ckv, const int
+     // a few queries (a decode step, a short window): their selected rows decoded once a query into the scratch, then
+     // the BF16 rows' kernel itself (heads_per_block -1: this way at any T)
+     const bool few = heads_per_block == -1 || (heads_per_block == 0 && T <= kAttnScratchT);   // (0: attn_few)
++    // opt-in split-KV ("flash-decoding") sparse attention (MAYA_DS4_ATTN_SPLIT=1 / DS4_ATTN_SPLIT=1):
++    // drops unpack_sel_kernel and splits KV over 32-row chunks to fill wide GPUs at low heads/GPU (e.g. TP=4).
++    if (few && ckv_fmt == kKvFp4 && a.gen == 0 && a.tree == 0 && T >= 1 && T <= kSplitMaxT && heads >= 2 &&
++        (heads & 1) == 0 && attn_split_enabled()) {
++        int total_max = 0;
++        for (int t = 0; t < T; ++t) total_max = std::max(total_max, a.nwin[t] + a.nsel[t]);
++        if (total_max > 0 && total_max <= kSplitCap * kSplitR) {
++            const attnsplit::AttnSplitScratch sc = attn_split_scratch(s, heads);
++            if (sc.part != nullptr) {
++                if (heads >= 32 && (heads % 4) == 0)
++                    attnsplit::sparse_attn_split<4, kSplitR>(q, win, (const uint8_t*) ckv, kv_row_bytes(kKvFp4, d), sel,
++                                                             sel_stride, a, sink, heads, T, scale, out, sc, total_max, s);
++                else
++                    attnsplit::sparse_attn_split<2, kSplitR>(q, win, (const uint8_t*) ckv, kv_row_bytes(kKvFp4, d), sel,
++                                                             sel_stride, a, sink, heads, T, scale, out, sc, total_max, s);
++                return;
++            }
++        }
++    }
+     if (few && attn_scr_fits(T, sel_stride, scr)) {
+ #if defined(MAYA_DS4_HAS_SM120A) && !defined(MAYA_USE_HIP)
+         if (sm120a::sparse_attn_fp4(q, win, (const uint8_t*) ckv, sel, sel_stride, a, sink, heads, T, scale, out,

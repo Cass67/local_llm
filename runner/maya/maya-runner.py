@@ -27,10 +27,16 @@ ap = argparse.ArgumentParser()
 ap.add_argument("--port", type=int, required=True)
 ap.add_argument("--model-name", required=True)
 ap.add_argument("--gpus", default="", help="KFD indices in split order, e.g. 3,0,1,2")
-ap.add_argument("--sampling", default="{}", help="server.py's `sampling` defaults, as JSON")
-ap.add_argument("--server", default="{}", help="extra server.py run-config keys, as JSON")
+ap.add_argument(
+    "--sampling", default="{}", help="server.py's `sampling` defaults, as JSON"
+)
+ap.add_argument(
+    "--server", default="{}", help="extra server.py run-config keys, as JSON"
+)
 ap.add_argument("--vision-mmproj", default="", help="the GLM mmproj GGUF: images on")
-ap.add_argument("--vision-model", default="", help="the vocab GGUF maya-vision tokenizes with")
+ap.add_argument(
+    "--vision-model", default="", help="the vocab GGUF maya-vision tokenizes with"
+)
 ap.add_argument("engine_args", nargs=argparse.REMAINDER)
 a = ap.parse_args()
 args = a.engine_args[1:] if a.engine_args[:1] == ["--"] else a.engine_args
@@ -40,16 +46,23 @@ if pack_flag is None:
         "maya-runner: the engine args need --glm-pack <dir> (GLM), --pack <dir> (DeepSeek)"
         " or --model <gguf> (Inkling 2)"
     )
-# maya-ik2 (Inkling 2) reads its first GGUF shard in place; the maya-ik2/ folder beside it
-# holds the tokenizer
-ik2 = pack_flag == "--model"
-if not ik2 and bool(a.vision_mmproj) != bool(a.vision_model):
+# maya-ik2 (Inkling 2) and maya-nemochonk (Mistral 5 / NemoChonk) read their first GGUF shard
+# in place via --model; distinguish them from the model path/name.
+model_arg = args[args.index(pack_flag) + 1]
+nemochonk = pack_flag == "--model" and (
+    "nemochonk" in model_arg.lower() or "nemochonk" in a.model_name.lower()
+)
+ik2 = pack_flag == "--model" and not nemochonk
+if not ik2 and not nemochonk and bool(a.vision_mmproj) != bool(a.vision_model):
     sys.exit("maya-runner: images need both --vision-mmproj and --vision-model")
 deepseek = pack_flag == "--pack"
 # maya-mm3 (MiniMax-M3.1-Flash) and maya-hy4 (Hy4-flash, text only) take --pack too: mm3/hy4.txt
-pack_dir = Path(args[args.index(pack_flag) + 1])
+pack_dir = Path(model_arg)
 if ik2:
     pack_dir = pack_dir.parent / "maya-ik2"
+elif nemochonk:
+    nc_dir = pack_dir.parent / "maya-nemochonk"
+    pack_dir = nc_dir if nc_dir.is_dir() else pack_dir.parent
 minimax = deepseek and (pack_dir / "mm3.txt").is_file()
 hy4 = deepseek and (pack_dir / "hy4.txt").is_file()
 # DeepSeek uses its native tower; preserve an explicit opt-out.
@@ -61,7 +74,9 @@ if deepseek and a.vision_mmproj:
     )
 
 gpus = [
-    int(g) for g in (a.gpus or os.environ.get("HIP_VISIBLE_DEVICES", "")).split(",") if g.strip()
+    int(g)
+    for g in (a.gpus or os.environ.get("HIP_VISIBLE_DEVICES", "")).split(",")
+    if g.strip()
 ]
 # the engine renumbers from the list server.py exports; an outer one would remap it first
 os.environ.pop("HIP_VISIBLE_DEVICES", None)
@@ -70,7 +85,9 @@ os.environ.pop("HIP_VISIBLE_DEVICES", None)
 def hipblaslt_version():
     """maya.py's hipblaslt_version: 1.4.1 -> 100401, from the header of the engine's ROCm."""
     v = {}
-    for line in (ROCM / "include/hipblaslt/hipblaslt-version.h").read_text().splitlines():
+    for line in (
+        (ROCM / "include/hipblaslt/hipblaslt-version.h").read_text().splitlines()
+    ):
         f = line.split()
         if (
             len(f) == 3
@@ -85,14 +102,16 @@ env = {}
 # the engine accepts a table only for its own hipBLASLt; others fall back to plain hipBLAS
 # (GLM's; maya-ds4 measures its own picks into the pack's lt-picks.txt)
 table = SRC / f"tools/hip/gfx1100-glm-hipblaslt-{hipblaslt_version()}.txt"
-if table.is_file() and not deepseek and not ik2:
+if table.is_file() and not deepseek and not ik2 and not nemochonk:
     env["MAYA_HIPBLASLT_TUNING"] = str(table)
 cfg = {
     "exe": str(
         SRC
         / "engine"
         / (
-            "maya-ik2"
+            "maya-nemochonk"
+            if nemochonk
+            else "maya-ik2"
             if ik2
             else "maya-mm3"
             if minimax
@@ -130,7 +149,9 @@ cfg["api_key"] = "local-llm"
 # reads them only from this file, which the web app's "share with other apps" also writes.
 shared = cfg.pop("shared", None)
 if shared:
-    Path("/opt/maya/maya-runner.shared-settings.json").write_text(json.dumps(shared, indent=1))
+    Path("/opt/maya/maya-runner.shared-settings.json").write_text(
+        json.dumps(shared, indent=1)
+    )
 conf = Path("/opt/maya/maya-runner.json")
 conf.write_text(json.dumps(cfg, indent=1))
 print("maya-runner:", json.dumps(cfg), flush=True)

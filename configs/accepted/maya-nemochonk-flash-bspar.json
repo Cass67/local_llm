@@ -1,0 +1,12 @@
+{
+  "family": "maya-nemochonk-flash-bspar",
+  "alias": "maya-nemochonk-flash-bspar",
+  "model_name": "NemoChonk-Flash-422B-A24B bspar Abliterated BF16+MXFP4+MTP (Maya)",
+  "profile": "default",
+  "context": 524288,
+  "reasoning": true,
+  "config": {
+    "backend": "maya",
+    "ctx": 524288
+  }
+}

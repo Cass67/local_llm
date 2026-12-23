@@ -9,7 +9,9 @@ before -> after as that change's gain. The figures do not chain into one number.
 
 ## Live now
 
-**Model (2026-12-21, Maya v1.2.35 + 0013/0017/0022 + ROCm 10.4.0a20261217):** `maya-dsv41-1214-heabsy` (`heabsy/DeepSeek-V4.1-Flash-1214-Uncensored-GGUF` `MXFP4` shards 1–7 + `unsloth/DeepSeek-V4.1-Flash-1214-GGUF` `engram-IQ4_NL` + `heabsy` `dspark-BF16` + `peasantsmith` 1214 `vision`, `maya-ds4`) profile `default` on cluster `0663b08f`, port 8088 (and router `:3200`), ctx 524288 (`--tp 4`, `--reserve-mib 1024`, `--dspark on`, `--vision on`, `--experts 6`, `--prefill-chunk 24576`, `MAYA_DS4_DRAFT_DEV=1,2,3`, `MAYA_DS4_HC_MSN=0`, `DS4_FLOW_COPY_DMA=1`, `MAYA_DS4_ARENA_THP=1`), image `local-llm-runner-maya:latest` = `:v1.2.35-rocm104` (`c190dc45`), **4x** RX 7900 XT (05:00.0, 08:00.0, a3:00.0, a6:00.0 — all 4 at full PCIe Gen3 x16, symmetric 2 per socket, 13.5–13.6 GB/s links; `maya_gpus: [0, 1, 2, 3]`), `2907 / 2938 / 2938 / 2938` experts in VRAM (`1956 / 1014 / 1014 / 1014 MiB` free at load in `maya-ds4`), 12,744 CPU-lane experts in 2-socket NUMA RAM (`239.6 GB`), warm short-code decode **117.3 tok/s** (`94.8%` cache hit, `performance` governor; `61.8 tok/s` at `78.9%` hit on `schedutil`), uncached prefill **1,098.4 tok/s** (9.1K) / **1,934.5 tok/s** (32.2K), `input_modalities: ["text", "image"]`. Both NVMe drives mounted: Intel P3600 (00:01.1, Gen3 x4, `/mnt/models`, 29 GB free) and Sabrent (00:1c.4, Gen2 x4, `/mnt/hfcache` + `/mnt/spare`). `maya-hy4-flash-maya-l`, `maya-dsv41-q4xl-huihui`, `maya-ik2-small`, and `maya-glm53-flash-q4xl-huihui` are configured but stopped.
+**Model (2026-12-23, Maya v1.2.35 + 0013/0017/0022/0024–0037 + ROCm 10.4.0a20261217):** `maya-nemochonk-flash-bspar` (`bspar` Flash-422B-A24B abliterated, shrunk via `scripts/nemochonk-shrink-gguf.py` to **`192.58 GiB`**: `q8_0` 409 dense tensors `13.30 GiB`, `bf16` `5.72 GiB`, `mxfp4` `173.12 GiB` with 15 early MoE blocks `blk.3..blk.21` 256-aligned dead-neuron pruned `-33.28 GiB`, inline MTP, `maya-nemochonk`) profile `default` on cluster `0663b08f`, port 8088 (and router `:3200`), ctx 524288 (`--backend hip`, `--kv auto`, `--kv-streaming on`, `--kv-resident 32768`, `--drafting mtp`, `--reserve-gb 2.0`; env `MAYA_NC_TP_CPU=1`, `MAYA_NC_TP_MIXED_ROOM_MIB=3300,3300,3300,3300`, `MAYA_NC_TP_CPU_STAGE_PCT=75`, `MAYA_NC_SETDEV_CACHE=1`, `MAYA_NC_DECODE_NOSYNC=1`, `MAYA_NC_VISION_GPU=0`, `MAYA_NC_KV_RING_TAPER=1`, `MAYA_NC_IDX_Q8=1`, `MAYA_NC_HOST_EMBD=1`, `MAYA_NC_IDX_WMMA8_DECODE=1`, `MAYA_NC_HIP_WMMA_MQA_Q8=1`, `MAYA_NC_KV_MIRROR=1`, `MAYA_NC_ROUTE_WMMA=1`, `MAYA_NC_SLOT_KEEP=1`; temp 1.0 / top_p 1.0 / min_p 0.005, effort high), image `local-llm-runner-maya:latest` = `:v1.2.35-rocm104-ds4prs-strata-nc-tpcpu4` (`705eb69f`), **4x** RX 7900 XT (`05:00.0`, `08:00.0`, `a3:00.0`, `a6:00.0`; `maya_gpus: [0, 1, 2, 3]`), **TP=4** (`25%/25%/25%/25%, host-AR-f16`) + zero-copy 4-GPU prefill staging + 2-socket NUMA CPU offload +MTP, **`4,852` experts in VRAM** (`1062 + 1434 + 1434 + 1434`, `18.43 / 18.55 / 18.55 / 18.55 GiB`), `13,580` RAM experts (`CPU 44T/2N avx2-i8`, `cudaHostRegister` pinned), 0 SSD, loaded in **`53.01 s`** (`-54%` vs `115.2 s` layer split, `-73.5%` vs `200.3 s` stock) from `/mnt/models/nemochonk-flash-bspar-pruned-q8/`; matched A/B (`seed=42`, `temp=1.0`): coding decode **22.1–24.1 tok/s** (thinking) / **26.1–32.0 tok/s** (answer, MTP draft `353–377 ms`, `2.1×` faster than layer split), post-16.9K decode **35.5 / 30.8 tok/s**, wall decode **22.22 / 21.70 tok/s**, uncached 16.9K prefill **`349.5 tok/s`** (`+60%` vs `218.8` layer split, `48.4 s`, reply `'OK.'`). Fallback profile `layersplit` keeps the previous `14,16,11,11` layer split. `maya-dsv41-1214-heabsy` is configured but stopped; unpruned `/mnt/hfcache/maya/nemochonk-flash-422b-bspar` removed (`/mnt/hfcache` `278 GiB` free, `/mnt/models` `651 GiB` free).
+
+**Previous live DS4 reference (`maya-dsv41-1214-heabsy`, stopped):** `heabsy/DeepSeek-V4.1-Flash-1214-Uncensored-GGUF` `MXFP4` shards 1–7 + `unsloth/DeepSeek-V4.1-Flash-1214-GGUF` `engram-IQ4_NL` + `heabsy` `dspark-BF16` + `peasantsmith` 1214 `vision`, `maya-ds4`, ctx 524288 (`--tp 4`, `--reserve-mib 1024`, `--dspark on`, `--vision on`, `--experts 6`, `--prefill-chunk 24576`), `2907 / 2938 / 2938 / 2938` experts in VRAM, 12,744 CPU-lane experts (`239.6 GB`), matched A/B: 3-prompt coding decode mean **69.13 tok/s**, uncached prefill **1,109.2 tok/s** (12.3K) / **1,533.7 tok/s** (30.4K) / **1,759.0 tok/s** (43.9K), learned starts `-53.8%` TTFT. Both NVMe drives mounted: Intel P3600 (00:01.1, Gen3 x4, `/mnt/models`, 85 GB free) and Sabrent (00:1c.4, Gen2 x4, `/mnt/hfcache` 38 GB free + `/mnt/spare` 128 GB free); host RAM `1.0 TiB`.
 
 **Hy4-Flash Maya-L args:** `--pack /mnt/models/hy4-flash-maya-l/maya-hy4 --max-context 524288 --kv q8 --tp auto --mtp --vision on --chunk 2048 --profile-out /mnt/models/hy4-flash-maya-l/maya-hy4/expert-profile.bin` (`3card`: `maya_gpus: [1, 2, 0]`; `default` 4-card ready: `maya_gpus: [0, 1, 2, 3]`); temp 0.9 / top_p 1.0, effort high.
 
@@ -20,8 +22,13 @@ env `IK2_KV=fp8`, `IK2_WARM=/opt/maya/src/data/expert-profile-ik2small.bin`,
 `IK2_ROOM_MB=768`, `IK2_ROOM1_MB=512`, `IK2_ATTN_RDNA=1`, `IK2_PFX=1`, `IK2_SUP=4096`, `IK2_PEER_DIRECT_SIGNAL=1`, `IK2_AHEAD=8`;
 temp 1.0 / top_p 0.95, effort high. All 8 full-attention FP8 KV visits stay resident in GPU 0 VRAM (`~4.55 GiB`) with `IK2_LEND` lending unused KV tail to hot experts (eliminating PCIe KV streaming at deep context); VRAM `19.78 / 19.93 / 19.93 GiB` × 3, `0 ms` KFD evictions.
 
-**Image:** `local-llm-runner-maya:latest` = `:v1.2.35-rocm104` (`c190dc45`): Maya v1.2.35 (`48e7fc22`) + TheRock ROCm `10.4.0a20261217` (hipBLASLt `1.5.1`) + `inkling2v_patch.py` in `maya-vision` + patches in
+**Image:** `local-llm-runner-maya:latest` = `:v1.2.35-rocm104-ds4prs-strata-nc-tpcpu4` (`705eb69f`): Maya v1.2.35 (`48e7fc22`) + TheRock ROCm `10.4.0a20261217` (hipBLASLt `1.5.1`) + `inkling2v_patch.py` in `maya-vision` + `maya-nemochonk` engine + patches in
 `runner/maya/patches` (cleanly applied to `v1.2.35`):
+- 0037: opt-in `MAYA_NC_TP_CPU=1` v4 (real TP-4 across discrete GPUs + whole VRAM experts + 2-socket NUMA row-split `CPU 44T/2N` RAM overflow with per-layer odd-256 fallback, persistent background CPU worker thread polling `cudaEventQuery`, double-buffered H2D events for race-free late-join `T <= 8`, and 4-GPU zero-copy PCIe-to-WMMA prefill staging via `cudaHostRegister` for `T >= 256` with `MAYA_NC_TP_CPU_STAGE_PCT=75`). Promoted to live `default` profile on `0663b08f` (previous `14,16,11,11` kept as `layersplit` fallback).
+- 0036: per-layer routed expert width (`hp.n_ff_exp[il]`) in `maya-nemochonk` (`nc_model.cpp` + `nc_gpu_backend.cu`) for dead-neuron width-pruned Flash GGUFs while keeping shared experts at `7168`.
+- 0034–0035: NemoChonk RDNA3 Flash stack (`0034`: PR `#2126` covering `#1979`–`#1987`, `#2013`, `#2075`–`#2077`, `#2084`, `#2125`, `#2126` — WMMA decode indexer, Q4/Q8 indexer keys, `MAYA_NC_KV_RING_TAPER`, `MAYA_NC_KV_MIRROR`, shared host KV, `MAYA_NC_LIVE_FILE`, EXL3 Flash; `0035`: PR `#2120` opt-in `MAYA_NC_VISION_GPU`).
+- 0032–0033: Strata `dsv41` ports (`0032` opt-in `MAYA_DS4_ATTN_SPLIT` portable Split-KV sparse decode attention — kept OFF live after A/B showed regression on 4× RX 7900 XT due to losing `DS4_FIN_FOLD`; `0033` opt-in `MAYA_DS4_LEARN_STARTS=1` learned starts for coding-agent prefixes from Strata `#5877`, ON live).
+- 0024–0031: stacked DS4 PRs (`#1999` TP ring_n + YOCO THP, `#1877` ROCm pinned staging, `#1974` `mx_combine_f4`, `#1764` MXFP4 E2M1 dequant hoist + `ffn_q8` reuse, `#2014` DSpark sampled parallel launch + 2-block chain + coarse top-k sampler, `#1975` HIP BF16 AR wire + Q8_0 reg GEMV + opt-in HIP P2P AR, `#1932` `DS4_ENGRAM_INTERLEAVE`, `#1962` `DS4_PREFILL_CPU_MAX`).
 - 0023 dropped at v1.2.35: superseded by upstream `DS4_INDEX_SHARD` (v1.2.34, default ON).
 - 0022: TP-aware in-place DMA from NUMA-split `ram_part` (`flow_copy_parts` for `l.nm > 1` `MXFP4`, `DS4_FLOW_COPY_DMA=1`).
 - 0013: DS4 CPU-lane read-ahead.
@@ -35,17 +42,17 @@ temp 1.0 / top_p 0.95, effort high. All 8 full-attention FP8 KV visits stay resi
 
 | Group | Settings |
 |---|---|
-| Memory | `DS4_REQUIRE_ALL_RAM=1`, `DS4_ENGRAM_RAM=1`, `MAYA_DS4_ARENA_THP=1` |
+| Memory | `DS4_REQUIRE_ALL_RAM=1`, `DS4_ENGRAM_RAM=1`, `DS4_ENGRAM_INTERLEAVE=1`, `MAYA_DS4_ARENA_THP=1` |
 | Prompt path | `DS4_FLOW_TP=1`, `DS4_INDEX_TC=1`, `MAYA_DS4_TP_BORROW=1`, `MAYA_DS4_YOCO_TP=1`, `MAYA_DS4_PROMPT_FAST=1`, `DS4_FLOW_COPY_DMA=1` |
 | Tensor-parallel layout | `DS4_TP_SHARES=off`, `MAYA_DS4_TP_GGUF_UNEVEN=1` |
-| Fusion and trimming | `MAYA_DS4_HC_FUSE=2`, `MAYA_DS4_HC_MSN=0`, `MAYA_DS4_X_EARLY=1`, `MAYA_DS4_ROUTE_FUSE=2`, `MAYA_DS4_DECODE_TRIM=15`, `MAYA_DS4_Q8_BATCH=1`, `MAYA_DS4_EXPERT_MMQ=1` |
-| All-reduce | `MAYA_DS4_AR2_DECODE=1`, `MAYA_DS4_FLOW_AR_DMA=1` |
+| Fusion and trimming | `MAYA_DS4_HC_FUSE=2`, `MAYA_DS4_HC_MSN=0`, `MAYA_DS4_X_EARLY=1`, `MAYA_DS4_ROUTE_FUSE=2`, `MAYA_DS4_DECODE_TRIM=15`, `MAYA_DS4_Q8_BATCH=1`, `MAYA_DS4_EXPERT_MMQ=1`, `MAYA_IQ_MV_REG_HIP=1` |
+| All-reduce | `MAYA_DS4_AR2_DECODE=1`, `MAYA_DS4_FLOW_AR_DMA=1`, `DS4_AR_BF16_PREFILL=1`, `DS4_AR_BF16_DECODE=1` |
 | Router | `MAYA_DS4_ROUTER_BF16=1`, `MAYA_DS4_ROUTER_CHECK=1` |
-| Drafter (DSpark) | `MAYA_DS4_DRAFT_DEV=1,2,3`, `MAYA_DS4_DRAFT_VRAM=32,32,32` |
-| Slots | `MAYA_DS4_SLOT_KEEP=1` |
+| Drafter (DSpark) | `MAYA_DS4_DRAFT_DEV=1,2,3`, `MAYA_DS4_DRAFT_VRAM=32,32,32`, `DS4_DSPARK_CHAIN=1` |
+| Slots | `MAYA_DS4_SLOT_KEEP=1`, `MAYA_DS4_LEARN_STARTS=1` |
 | CPU lane | `MAYA_DS4_RAM_SKIP_W=0.16` (lossy), `MAYA_DS4_AHEAD_RAM=1`, `MAYA_DS4_LANE_PF=2` |
 
-**Host:** runner containers get `CAP_SYS_NICE` and the seccomp profile `container/backend/seccomp-runner.json`
+**Host:** kernel `7.4.0-ubt26` (clean upstream `v7.4` `87b69755cfd3`) + OpenZFS kmod `2.4.99-1` (`openzfs/zfs@879cb38`). Runner containers get `CAP_SYS_NICE` and the seccomp profile `container/backend/seccomp-runner.json`
 (Docker's default + `move_pages`) (`container/backend/runtime.py`). Sysctl `/etc/sysctl.d/99-local-llm-rocm.conf`
 sets `kernel.numa_balancing=0` and `vm.compaction_proactiveness=0` to prevent AutoNUMA PTE invalidations from
 triggering `amdgpu_amdkfd_evict_userptr` stalls on pinned host expert arenas. GPU fans: `scripts/gpu-fan-floor`
@@ -64,6 +71,111 @@ DS4 (stopped) prefill ~375 tok/s at 40K warm, ~525 -> ~440 tok/s per chunk acros
 backed by 13.9 GB of pinned RAM. Indexer keys remain in VRAM. The GPU expert pools total 55.5 GiB.
 
 ## Log
+
+### 2026-12-23 `maya-nemochonk-flash-bspar`: `0037` v2–v4 (`MAYA_NC_TP_CPU=1` + 2-socket NUMA + shortcut overlap + zero-copy 4-GPU prefill staging, `705eb69f`) promoted to `default`
+
+- What: iterated `runner/maya/patches/0037-nc-tp-cpu-offload.patch` (`+818/-29` LOC in `nc_gpu_backend.cu`):
+  - **v2 (`4e45aa8b`):** 2-socket NUMA row-split (`CPU 44T/2N`, first-touch allocation, per-layer odd-256 fallback to `1N`), persistent background CPU MoE worker thread polling `tp_cpu_ev_route_` via `cudaEventQuery` (overlaps CPU MoE with mixer + AR1 + shared/VRAM experts + pair AR), double-buffered `tp_cpu_routed_buf_[2]` with per-device H2D events for race-free late-join (`T <= 8`), pre-allocated grouping buffers.
+  - **v3 (`1acde18d`):** 4-GPU parallel PCIe-to-WMMA prefill staging (`2` banks × `4` experts/GPU) using single-threaded `std::memcpy` bounce buffers — regressed prefill to `~55 tok/s` due to ~111 GiB/chunk cross-NUMA `memcpy`.
+  - **v4 (`705eb69f`):** replaced bounce `memcpy` with zero-copy direct PCIe DMA via `cudaHostRegister(l.up_ram_parts[X]/dn_ram_parts[X], cudaHostRegisterPortable | cudaHostRegisterReadOnly)` on all 13,580 RAM experts (~140 GiB) + raised staging threshold to `T >= 256` (`MAYA_NC_TP_CPU_STAGE_MIN_T`).
+  - Promoted `tpcpu` (`MAYA_NC_TP_CPU=1`, `MAYA_NC_TP_MIXED_ROOM_MIB=3300,3300,3300,3300`, `MAYA_NC_TP_CPU_STAGE_PCT=75`, `MAYA_NC_SETDEV_CACHE=1`, `MAYA_NC_DECODE_NOSYNC=1`) to `default` in `configs/profiles.json` and `ubt26:~/.local/share/local_llm/profiles.json`, keeping `14,16,11,11` as `layersplit` fallback.
+- Why: beat layer split on load time, decode, and long prefill using real `TP=4` across 4× RX 7900 XT + dual-Xeon CPU-RAM offload.
+- Effect: `Restarts=0`, `:8088/v1/models` and `:3200/v1/models` healthy, all 4 prompts coherent (`'OK.'` after 16.9K prefill). Matched A/B (`seed=42`, `temp=1.0`, `top_p=1.0`):
+  - **v2 @ `2800` MiB** (`4,599` VRAM, `batch_max=1024`): load `41.16 s`, thinking `22.3 / 24.1`, answer `37.0 / 26.9 / 24.9`, wall `20.03 / 20.15`, prefill `117.8 tok/s` (16.9K).
+  - **v2 @ `4000` MiB** (`5,210` VRAM, `batch_max=128`): load `42.88 s`, thinking `23.7 / 24.1`, answer `38.7 / 28.6 / 27.1`, wall `23.89 / 23.57`, prefill `85.2 tok/s` (16.9K).
+  - **v4 @ `3300` MiB, `stage=75%`** (`4,852` VRAM, `batch_max=1024`): load **`53.01 s`** (`-54%` vs `115.2 s` layer split), thinking **`22.1 / 24.1`**, answer **`32.0 / 26.1 / 30.0`**, post-16.9K **`35.5 / 30.8`**, wall **`22.22 / 21.70`**, MTP draft **`353–377 ms`** (`2.1×` faster than `765–826 ms`), prefill **`349.5 tok/s`** (16.9K in `48.4 s`, **`+60%` vs `218.8 tok/s` layer split**).
+  - **v4 @ `3300` MiB, `stage=90%`**: prefill `225.9 tok/s` (`74.9 s`) — overloaded PCIe links; kept `75%`.
+- Rollback: switch cluster `0663b08f` to profile `layersplit` (`curl -X POST http://127.0.0.1:3100/api/clusters/0663b08f/start -H 'Content-Type: application/json' -d '{"family":"maya-nemochonk-flash-bspar","profile":"layersplit"}'`), or restore `ubt26:~/.local/share/local_llm/profiles.json.bak-20261223-pre-tpcpu2` and `docker tag local-llm-runner-maya:v1.2.35-rocm104-ds4prs-strata-nc-varfx local-llm-runner-maya:latest`.
+- Commit: uncommitted (pending).
+
+### 2026-12-23 `maya-nemochonk-flash-bspar`: add opt-in `0037` `MAYA_NC_TP_CPU=1` (`c7c88eaf`), A/B bench, keep OFF live
+
+- What: added `runner/maya/patches/0037-nc-tp-cpu-offload.patch` (`+226/-29` LOC in `nc_gpu_backend.cu`: opt-in `MAYA_NC_TP_CPU=1` reusing `tp_mixed_` across all discrete GPUs with host CPU-RAM overflow via `mxfp4_moe_cpu_batch`), updated `runner/maya/Dockerfile`, backed up `ubt26:/home/cass/git/local_llm/runner/maya` (`runner/maya.bak-20261223-pre-tpcpu`), built `local-llm-runner-maya:v1.2.35-rocm104-ds4prs-strata-nc-tpcpu` (`c7c88eaf`, tagged `:latest`), A/B tested `MAYA_NC_TP_CPU=1` on `0663b08f`, then rolled `profiles.json` back to `14,16,11,11` layer split (`profiles.json.bak-20261223-pre-tpcpu`).
+- Why: enable real `TP=4` on Flash-422B without a helper GPU and measure against layer split.
+- Effect: `MAYA_NC_TP_CPU=1` booted cleanly (`TP=4 25%/25%/25%/25%, host-AR-f16`, `ready in 156.8 s`, `Restarts=0`, coherent Fibonacci / LRU / C++20 ring buffer / `'OK'`). **MTP draft latency dropped 2×** (`354–368 ms` vs `765–826 ms`, `-55%`), **but** overall speed regressed vs `14,16,11,11` layer split:
+  - VRAM experts: `4,246 -> 3,172` (`~15 GiB` VRAM left unused across 4 cards: `16.16–16.33 / 19.98 GiB`).
+  - Decode: thinking `22.7–22.8 -> 11.3–11.8 tok/s`, answer `27.5–34.2 -> 17.4–18.5 tok/s` (wall `22.32/20.82 -> 13.15/12.08 tok/s`).
+  - Prefill (13.1K uncached): `218.8 -> 113.9 tok/s`.
+  - Cause: v1 used a single-NUMA CPU pool (`1N` instead of 2-socket `CPU 44T/2N`), left `1,074` fewer experts in VRAM, and copied `h_moe_routed_` synchronously per layer. Left opt-in OFF in live profile; restored `14,16,11,11` layer split (`Restarts=0`, `:8088` and `:3200` healthy).
+- Rollback: `docker tag local-llm-runner-maya:v1.2.35-rocm104-ds4prs-strata-nc-varfx local-llm-runner-maya:latest`, restore `ubt26:/home/cass/git/local_llm/runner/maya.bak-20261223-pre-tpcpu`, revert `runner/maya/patches/0037-nc-tp-cpu-offload.patch` and `runner/maya/Dockerfile`.
+- Commit: uncommitted (pending).
+
+### 2026-12-23 `maya-nemochonk-flash-bspar`: tune `--layer-split 14,16,11,11`, enable opt-in `MAYA_NC_*` env vars, remove unpruned copy
+
+- What: removed unpruned `/mnt/hfcache/maya/nemochonk-flash-422b-bspar/` (`241 GiB`, freeing `/mnt/hfcache` to `278 GiB` avail), backed up `ubt26:~/.local/share/local_llm/profiles.json` (`profiles.json.bak-20261223-pre-split-env`), added `--layer-split 14,16,11,11` and opt-in env vars (`MAYA_NC_HOST_EMBD=1`, `MAYA_NC_IDX_WMMA8_DECODE=1`, `MAYA_NC_HIP_WMMA_MQA_Q8=1`, `MAYA_NC_KV_MIRROR=1`, `MAYA_NC_ROUTE_WMMA=1`, `MAYA_NC_SLOT_KEEP=1`) to `configs/profiles.json` and `ubt26:~/.local/share/local_llm/profiles.json`, and restarted cluster `0663b08f`.
+- Why: balance dense/expert VRAM across GPUs 0–3 (`14L/16L/11L/11L` instead of `9L/15L/15L/13L`), enable RDNA3 WMMA decode/indexer/router and host-embedding speedups, and reclaim `/mnt/hfcache` space.
+- Effect: `Restarts=0`, `:8088/v1/models` and `:3200/v1/models` healthy. Matched A/B (`seed=42`, `temp=1.0`, `top_p=1.0`) vs. pruned `9,15,15,13`:
+  - Load time: `119.4 -> 115.2 s` (`-3.5%`).
+  - VRAM experts: `4,197 -> 4,246` (`+49`, GPUs `17.97 / 16.93 / 19.05 / 19.07 GiB`).
+  - Decode: thinking `22.1–23.1 -> 22.7–22.8 tok/s`, answer `26.6–35.4 -> 27.5–34.2 tok/s` (MTP 79–87% acc), wall decode `20.96/22.26 -> 22.32/20.82 tok/s`.
+  - Prefill (13.1K uncached): `215.5 -> 218.8 tok/s` (`+1.5%`, reply `'OK'`).
+- Rollback: restore `ubt26:~/.local/share/local_llm/profiles.json.bak-20261223-pre-split-env`, revert `configs/profiles.json`, and restart `0663b08f`. (Unpruned `/mnt/hfcache/maya/nemochonk-flash-422b-bspar/` was deleted.)
+- Commit: uncommitted (pending).
+
+### 2026-12-23 `maya-nemochonk-flash-bspar`: `Q8_0` dense + 15-block dead-neuron pruning (`192.6 GiB`) + `0036` per-layer `n_ff_exp` (`133fa7f7`)
+
+- What: wrote `scripts/nemochonk-shrink-gguf.py` to quantize 409 eligible BF16 dense linears to `Q8_0` (`-11.74 GiB`) and apply TTGAI-style data-free ReLU² dead-neuron width pruning (`256`-aligned, direct MXFP4 row gather on `W1`, exact OCP MXFP4 repack on sliced `W2`) across `blk.3..blk.21` (`-33.28 GiB`), producing `192.58 GiB` in `/mnt/models/nemochonk-flash-bspar-pruned-q8/`; added `runner/maya/patches/0036-nc-per-layer-ff-exp.patch` (`nc_model.cpp` + `nc_gpu_backend.cu`), synced to `ubt26` (backup: `runner/maya.bak-20261223-pre-varfx`), built `local-llm-runner-maya:v1.2.35-rocm104-ds4prs-strata-nc-varfx` (`133fa7f7`, tagged `:latest`), updated `configs/profiles.json` and `ubt26:~/.local/share/local_llm/profiles.json` (backup: `profiles.json.bak-20261223-pre-prunedq8`), cleared old stopped models on `/mnt/models` (`unsloth-dsv41/UD-Q4_K_XL`, `huihui-glm53-flash`, `hy4-flash-maya-l`, `Inkling-2-Small`), and restarted cluster `0663b08f`.
+- Why: remove dead ReLU² neurons (`66–77%` dead in early layers) and shrink the BF16 dense trunk to fit more experts in VRAM and accelerate early-layer CPU/GPU MoE compute.
+- Effect: `Restarts=0`, `:8088/v1/models` and `:3200/v1/models` healthy. Matched A/B (`seed=42`, `temp=1.0`, `top_p=1.0`) vs. stock `bspar` (`237.6 GiB`):
+  - Size: `237.59 -> 192.58 GiB` (`-45.01 GiB`, `-18.9%`); load time `200.3 -> 119.4 s` (`-40.4%`).
+  - VRAM experts: `3,189 -> 4,197` (`+1,008`, `+31.6%`; GPUs `15.68 / 17.15 / 19.20 / 19.12 GiB`, leaving ~7 GiB headroom on GPU 0/1 for future `--layer-split` tuning).
+  - Decode: thinking `17.7–18.8 -> 22.1–23.1 tok/s` (**`+24%`**), answer `19.7–27.1 -> 26.6–35.4 tok/s` (**`+29%`**, MTP `74–89%` acc), wall decode `17.63/15.93 -> 20.96/22.26 tok/s` (**`+18.9% / +39.7%`**).
+  - Prefill (13.1K uncached): `208.7 -> 215.5 tok/s` (`+3.3%`, reply `'OK'`).
+- Rollback: `docker tag local-llm-runner-maya:v1.2.35-rocm104-ds4prs-strata-nc local-llm-runner-maya:latest`, restore `ubt26:~/.local/share/local_llm/profiles.json.bak-20261223-pre-prunedq8` (points back to unpruned `/mnt/hfcache/maya/nemochonk-flash-422b-bspar`), and restart `0663b08f`.
+- Commit: uncommitted (pending).
+
+### 2026-12-23 `maya-nemochonk-flash-bspar`: download `bspar` Flash-422B GGUF, swap live on `0663b08f`, baseline bench
+
+- What: downloaded `bspar/NemoChonk-Flash-422B-A24B-Preview-abliterated-GGUF` (6 shards, `237.588 GiB` + `3.2 GiB` `mmproj` + `LICENSE.md`) to `ubt26:/mnt/hfcache/maya/nemochonk-flash-422b-bspar/`, extracted tokenizer (`262,144` tokens, `532,391` merges) to `maya-nemochonk/tokenizer/` via `tools/nemochonk_extract_tokenizer.py`, registered `configs/accepted/maya-nemochonk-flash-bspar.json` (+ `ubt26:~/.local/share/local_llm/runs/accepted/`), added the `maya-nemochonk-flash-bspar` profile (`--backend hip`, `ctx 524288`, `--kv auto --kv-streaming on --kv-resident 32768 --drafting mtp --reserve-gb 2.0`, `MAYA_NC_VISION_GPU=0`, `MAYA_NC_KV_RING_TAPER=1`, `MAYA_NC_IDX_Q8=1`, `temp 1.0 / top_p 1.0 / min_p 0.005`) to `configs/profiles.json` and `ubt26:~/.local/share/local_llm/profiles.json` (backup: `profiles.json.bak-20261223-pre-nc`), stopped `maya-dsv41-1214-heabsy` on cluster `0663b08f`, and started `maya-nemochonk-flash-bspar` on `local-llm-runner-maya:latest` (`1a1b738f`).
+- Why: run and baseline abliterated Mistral 5 Flash (422B-A24B) under `maya-nemochonk` before testing `Q8_0` dense trunk and dead-neuron width pruning.
+- Effect: `Restarts=0`, `:8088/v1/models` and `:3200/v1/models` healthy (`context_length: 524288`). Loaded in `201.9 s` across 4× RX 7900 XT (layer split `8L / 15L / 15L / 14L +MTP`, `3,189` VRAM experts at `18.98–19.20 / 19.98 GiB`, `15,243` RAM experts on `CPU 44T/2N avx2-i8`, 0 SSD). Baseline (`seed=42`, `temp=1.0`, `top_p=1.0`): coding decode **17.4–18.7 tok/s** (thinking, MTP ~65–72%) / **21.1–27.0 tok/s** (answer, MTP 76–89%), uncached 13.1K prefill **201.1 tok/s** (`13,079` tok in `64.98 s`, reply `'OK'`). Note: `bspar`'s `mmproj` (`projector_type=pixtral`) is rejected by `maya-nemochonk` (expects `nemochonk`/`patch_merge`), so omitted from `maya_args`.
+- Rollback: `curl -X POST http://127.0.0.1:3100/api/clusters/0663b08f/stop && curl -X POST http://127.0.0.1:3100/api/clusters/0663b08f/start -H 'Content-Type: application/json' -d '{"family":"maya-dsv41-1214-heabsy","profile":"default"}'`.
+- Commit: uncommitted (pending).
+
+### 2026-12-23 `local-llm-runner-maya`: build `maya-nemochonk` + PR `#2126` (RDNA3 Flash stack) & `#2120` (`1a1b738f`)
+
+- What: added `runner/maya/patches/0034-nc-flash-rdna3-stack-pr2126.patch` (`pepuscz` PR `#2126`, covering `#1979`–`#1987`, `#2013`, `#2075`–`#2077`, `#2084`, `#2125`, `#2126`) and `0035-nc-vision-gpu-pr2120.patch` (PR `#2120`, `MAYA_NC_VISION_GPU`), added `maya-nemochonk` to the `cmake --build --target` list in `runner/maya/Dockerfile`, wired `--model` NemoChonk dispatch into `runner/maya/maya-runner.py`, backed up `ubt26:~/git/local_llm/runner/maya` (`runner/maya.bak-20261223-pre-nc`), synced, built `local-llm-runner-maya:v1.2.35-rocm104-ds4prs-strata-nc` (`1a1b738f`), and tagged `:latest`.
+- Why: enable `maya-nemochonk` with RDNA3 WMMA decode indexer, Q4/Q8 indexer keys, `KV_RING_TAPER`, `KV_MIRROR`, shared host KV, `LIVE_FILE`, `MAYA_NC_VISION_GPU`, and EXL3 Flash support on `ubt26` (`4× RX 7900 XT`, `1 TiB` RAM).
+- Effect: build succeeded cleanly (`14m35s`); `maya-nemochonk` (`14M`) runs cleanly against ROCm 10.4 libs inside `local-llm-runner-maya:latest` with all `#2126`/`#2120` env vars verified in binary. Live DS4 container (`6ffa78dd`) and router (`:3200/v1/models`) remained up and healthy without interruption.
+- Rollback: `docker tag local-llm-runner-maya:v1.2.35-rocm104-ds4prs-strata local-llm-runner-maya:latest`, restore `ubt26:/home/cass/git/local_llm/runner/maya.bak-20261223-pre-nc`, and revert `runner/maya/Dockerfile`, `runner/maya/maya-runner.py`, and `runner/maya/patches/0034..0035-*.patch`.
+- Commit: uncommitted (pending).
+
+### 2026-12-23 `maya-dsv41-1214-heabsy`: port Strata `dsv41` Split-KV (`0032`) & learned starts (`0033`), A/B verify (`6ffa78dd`)
+
+- What: ported two opt-in Strata `dsv41` patches onto `v1.2.35` + `0013–0031` (`runner/maya/patches/0032-ds4-attn-split-hip.patch` and `0033-ds4-learned-starts.patch`), synced `runner/maya/` to `ubt26` (backup: `/home/cass/git/local_llm/runner/maya.bak-20261223-pre-strata`), built `local-llm-runner-maya:v1.2.35-rocm104-ds4prs-strata` (`6ffa78dd`, tagged `:latest`), ran `ds4_marks_test` inside the container (`ok`), backed up `ubt26:~/.local/share/local_llm/profiles.json` (`profiles.json.bak-20261223-pre-strata`), A/B tested `MAYA_DS4_ATTN_SPLIT=1` + `MAYA_DS4_LEARN_STARTS=1`, then left `MAYA_DS4_ATTN_SPLIT` OFF and enabled `MAYA_DS4_LEARN_STARTS=1` live in `configs/profiles.json` and `ubt26:~/.local/share/local_llm/profiles.json`.
+- Why: evaluate Strata's portable Split-KV decode attention (`ds4_attn_split.cuh`) and coding-agent learned starts (`#5877`) on `4× RX 7900 XT --tp 4`.
+- Effect: `RestartCount=0`, `:8088/v1/models` and `:3200/v1/models` healthy (`context_length: 524288`, VRAM `89/94/94/94%`).
+  - `MAYA_DS4_ATTN_SPLIT=1` **regressed** on `4× RX 7900 XT --tp 4`: short coding decode `63.50 -> 56.90 tok/s` (`-10.4%`) and 18K-context decode `55.00 -> 41.90 tok/s` (`-23.8%`) because it bypasses `DS4_FIN_FOLD` (extra `Finish` + `attn_merge` launches + FP32 partial roundtrip × 40 layers) and shares decoded FP4 rows across only `G=2` heads instead of all 16 via `unpack_sel_kernel` in L2. Left OFF in live profiles (`0032` remains opt-in in image).
+  - `MAYA_DS4_LEARN_STARTS=1` **verified end-to-end**: across 3 fresh sessions sharing a 1.2K system prompt + 5.2K user preamble + 2.9K unique task (`learn_s1` cold `9,412` tok in `20.03 s` -> `learn_s2` `8,145` tok in `13.99 s`, logged `keeping a start at 6471` in `0.02 s` / `0.02 GB` -> `learn_s3` reused `6,471` tok, read `2,941` tok in `6.47 s`, **`-63.9%` prompt tokens / `-53.8%` TTFT**).
+- Rollback: `docker tag local-llm-runner-maya:v1.2.35-rocm104-ds4prs local-llm-runner-maya:latest`, restore `ubt26:~/.local/share/local_llm/profiles.json.bak-20261223-pre-strata`, revert `configs/profiles.json` + `runner/maya/patches/0032..0033-*.patch` + `runner/maya/Dockerfile`, and restart cluster `0663b08f`.
+- Commit: uncommitted (pending).
+
+### 2026-12-21 `maya-dsv41-1214-heabsy`: pull 8 open DS4 PRs (`0024`–`0031`) + opt-in speed env vars (`c6a306d2`)
+
+- What: rebased and stacked 8 open `mw00/project-maya` PRs onto `v1.2.35` + `0013/0017/0022` in `runner/maya/patches/0024..0031-*.patch` (`#1999`, `#1877`, `#1974`, `#1764`, `#2014`, `#1975`, `#1932`, `#1962`), synced `runner/maya/` to `ubt26` (backup: `/home/cass/git/local_llm/runner/maya.bak-20261221-pre-ds4prs`), built `local-llm-runner-maya:v1.2.35-rocm104-ds4prs` (`c6a306d2`, tagged `:latest`), added `DS4_ENGRAM_INTERLEAVE=1`, `DS4_AR_BF16_PREFILL=1`, `DS4_AR_BF16_DECODE=1`, `MAYA_IQ_MV_REG_HIP=1`, and `DS4_DSPARK_CHAIN=1` to `configs/profiles.json` and `ubt26:~/.local/share/local_llm/profiles.json` (backup: `profiles.json.bak-20261221-pre-ds4prs`), and restarted cluster `0663b08f`.
+- Why: pull in DS4 decode/prefill/NUMA speedups (MXFP4 dequant hoist + `ffn_q8` reuse, `float4` `mx_combine`, DSpark sampled parallel launch + 2-block chaining + coarse top-k sampler, BF16 TP-4 AR wire + HIP Q8_0 register GEMV, 2-socket Engram NUMA interleaving) plus ROCm pinned staging and uneven-TP/YOCO-THP fixes.
+- Effect: `RestartCount=0`, `:8088/v1/models` and `:3200/v1/models` healthy (`context_length: 524288`, `1956 / 1014 / 1014 / 1014 MiB` free VRAM). Engram interleaved 50/50 across both NUMA nodes (`27.59 GB × 2` rebalanced). Matched A/B (`seed=42`, `temp=1.0`, `top_p=1.0`, 2 warmup prompts) vs stock `v1.2.35` (`c190dc45`): coding decode (3×256 tok) `69.60 / 64.90 / 53.70` (mean `62.73`) -> **`71.40 / 68.10 / 67.90`** (mean **`69.13 tok/s`**, **`+10.2%`**); uncached prefill ~12K `1,040.0 -> 1,109.2 tok/s` (**`+6.7%`**), ~30K `1,533.1 -> 1,533.7 tok/s` (flat), ~43K `1,735.4 -> 1,759.0 tok/s` (**`+1.4%`**). `MAYA_DS4_AR_P2P_HIP` (Broadwell P2P is 0.96 GB/s) and `DS4_PREFILL_CPU_MAX` left off.
+- Rollback: `docker tag local-llm-runner-maya:v1.2.35-rocm104 local-llm-runner-maya:latest`, restore `ubt26:~/.local/share/local_llm/profiles.json.bak-20261221-pre-ds4prs`, revert `configs/profiles.json` + `runner/maya/patches/0024..0031-*.patch`, and restart cluster `0663b08f`.
+- Commit: uncommitted (pending).
+
+### 2026-12-21 Backups retargeted to ZFS mirror `/spinner`
+
+- What: pointed all scheduled backups on `ubt26` to `/spinner`:
+  - `scripts/backup-full.sh` and `scripts/local-llm-backup.service` (plus live `/home/cass/git/local_llm/scripts/backup-full.sh` and `/etc/systemd/system/local-llm-backup.service`, backups `*.bak-20261221-pre-spinner`): `BACKUP_DEST=/spinner/local_llm-backups`, `RequiresMountsFor=/spinner`.
+  - `/etc/systemd/system/actualpal-backup.service` and `/home/cass/actualpal-fetch-backup.sh` (backups `*.bak-20261221-pre-spinner`): `DEST=/spinner/actualpal-backups`, `RequiresMountsFor=/spinner`.
+  - `cass` user crontab (backup `/home/cass/.crontab.bak-20261221-pre-spinner`): `DEST=/spinner/actualpal-backups`.
+- Why: land all automated backups on the new 450 GB mirrored ZFS pool `/spinner` (`lz4` compression, disk redundancy).
+- Effect: `systemctl daemon-reload` succeeded; `local-llm-backup.timer` (next `03:37`), `actualpal-backup.timer` (next `03:27`), and `cass` crontab (`02:00`) all target `/spinner/*`. Historical archives in `/mnt/backup/local_llm-backups` (44 GB) and `/mnt/spare/actualpal-backups` (1.1 MB) left intact.
+- Rollback: restore `*.bak-20261221-pre-spinner` on `ubt26`, `crontab ~/.crontab.bak-20261221-pre-spinner`, `sudo systemctl daemon-reload`, and revert `scripts/backup-full.sh` + `scripts/local-llm-backup.service`.
+- Commit: uncommitted (pending).
+
+### 2026-12-21 Host kernel upgrade: `7.2.13-ubt26 -> 7.4.0-ubt26` (clean upstream `v7.4`) + OpenZFS kmod `2.4.99-1`
+
+- What: verified upstream Linux `v7.4` (`87b69755cfd3`) already includes `svm-fix.patch` (`drm/amdkfd` SVM split alignment fix, `a60ea1580712`); intentionally omitted `0001-p2pdma-broadwell-ep.patch` (`0x6f01`/`0x6f04`). Built clean `7.4.0-ubt26` (`7.4.0-ubt26.1`) in `/mnt/scratch/kernel-7.4/linux-7.4` from `/boot/config-7.2.13-ubt26` (`olddefconfig`), installed `linux-image-7.4.0-ubt26` + `linux-headers-7.4.0-ubt26`, built and installed signed OpenZFS `spl.ko` + `zfs.ko` from `openzfs/zfs` `master` (`879cb38`, with PR `#19507` Linux 7.4 compat and `META` `Linux-Maximum: 7.4`), regenerated `/boot/initrd.img-7.4.0-ubt26`, smoke-tested boot + `spl.ko`/`zfs.ko` load in QEMU (`2.9 s`, zero errors), backed up `/boot/grub/grubenv` (`/boot/grub/grubenv.bak-20261221-pre-74`), booted via one-shot `grub-reboot`, and persisted `7.4.0-ubt26` as GRUB `saved_entry`.
+- Why: move to upstream Linux `7.4` final with ZFS kernel support enabled (`zfs` was unavailable on `7.2.13-ubt26`).
+- Effect: `ubt26` booted cleanly on `7.4.0-ubt26 #ubt26.1` with zero kernel errors in `dmesg`; `zfs-kmod-2.4.99-1` + `spl` loaded automatically (`zfs-load-module.service` active). Wiped old `Spinner500g` + nested `Data` pools and created fresh mirror pool `spinner` (`scsi-350014ee0034f68b3` + `scsi-350014ee003514047`, `ashift=12`, `lz4`, `atime=off`, `xattr=sa`, `450G` avail) mounted at `/spinner` with `cachefile=/etc/zfs/zpool.cache`. `gpu-fan-floor.timer`, `gpu-power-cap.service`, `cpu-governor.service` (`performance`), `99-local-llm-rocm.conf` sysctls (`kernel.numa_balancing=0`, `vm.compaction_proactiveness=0`), and cluster `0663b08f` (`maya-dsv41-1214-heabsy`, `Restarts=0`, `:8088` ready, `:3200/v1/models` healthy, `2214 / 1272 / 1272 / 1272 MiB` free VRAM) all came up cleanly.
+- Rollback: `sudo cp -a /boot/grub/grubenv.bak-20261221-pre-74 /boot/grub/grubenv` (or `sudo grub-set-default 'gnulinux-advanced-df43f2ae-01ef-40d2-a8fe-98a9f104a619>gnulinux-7.2.13-ubt26-advanced-df43f2ae-01ef-40d2-a8fe-98a9f104a619'`) and reboot.
+- Commit: uncommitted (pending).
 
 ### 2026-12-18 `maya-dsv41-1214-heabsy`: `top_p 0.95 -> 1.0` and `shared.max_tokens 32768 -> 262144`
 

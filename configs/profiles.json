@@ -2988,7 +2988,13 @@
             "MAYA_DS4_PROMPT_FAST": "1",
             "MAYA_DS4_X_EARLY": "1",
             "DS4_FLOW_COPY_DMA": "1",
-            "MAYA_DS4_ARENA_THP": "1"
+            "MAYA_DS4_ARENA_THP": "1",
+            "DS4_ENGRAM_INTERLEAVE": "1",
+            "DS4_AR_BF16_PREFILL": "1",
+            "DS4_AR_BF16_DECODE": "1",
+            "MAYA_IQ_MV_REG_HIP": "1",
+            "DS4_DSPARK_CHAIN": "1",
+            "MAYA_DS4_LEARN_STARTS": "1"
           }
         }
       }
@@ -3062,7 +3068,13 @@
             "MAYA_DS4_PROMPT_FAST": "1",
             "MAYA_DS4_X_EARLY": "1",
             "DS4_FLOW_COPY_DMA": "1",
-            "MAYA_DS4_ARENA_THP": "1"
+            "MAYA_DS4_ARENA_THP": "1",
+            "DS4_ENGRAM_INTERLEAVE": "1",
+            "DS4_AR_BF16_PREFILL": "1",
+            "DS4_AR_BF16_DECODE": "1",
+            "MAYA_IQ_MV_REG_HIP": "1",
+            "DS4_DSPARK_CHAIN": "1",
+            "MAYA_DS4_LEARN_STARTS": "1"
           }
         },
         "3card": {
@@ -3130,7 +3142,13 @@
             "MAYA_DS4_PROMPT_FAST": "1",
             "MAYA_DS4_X_EARLY": "1",
             "DS4_FLOW_COPY_DMA": "1",
-            "MAYA_DS4_ARENA_THP": "1"
+            "MAYA_DS4_ARENA_THP": "1",
+            "DS4_ENGRAM_INTERLEAVE": "1",
+            "DS4_AR_BF16_PREFILL": "1",
+            "DS4_AR_BF16_DECODE": "1",
+            "MAYA_IQ_MV_REG_HIP": "1",
+            "DS4_DSPARK_CHAIN": "1",
+            "MAYA_DS4_LEARN_STARTS": "1"
           }
         }
       }
@@ -3363,6 +3381,120 @@
           },
           "temperature": 0.9,
           "top_p": 1.0
+        }
+      }
+    },
+    "maya-nemochonk-flash-bspar": {
+      "default": "default",
+      "profiles": {
+        "default": {
+          "backend": "maya",
+          "context": 524288,
+          "visible_devices": "0,1,2,3",
+          "load_timeout_s": 900,
+          "served_model_name": "maya-nemochonk-flash-bspar",
+          "maya_gpus": [
+            0,
+            1,
+            2,
+            3
+          ],
+          "maya_args": [
+            "--backend",
+            "hip",
+            "--model",
+            "/mnt/models/nemochonk-flash-bspar-pruned-q8/NemoChonk-Flash-422B-A24B-Preview-abliterated-Q8Dense-Pruned-MXFP4-MTP-00001-of-00006.gguf",
+            "--max-context",
+            "524288",
+            "--kv",
+            "auto",
+            "--kv-streaming",
+            "on",
+            "--kv-resident",
+            "32768",
+            "--drafting",
+            "mtp",
+            "--reserve-gb",
+            "2.0"
+          ],
+          "maya_server": {
+            "reasoning_effort": "high",
+            "shared": {
+              "max_tokens": 262144
+            }
+          },
+          "temperature": 1.0,
+          "top_p": 1.0,
+          "min_p": 0.005,
+          "maya_env": {
+            "MAYA_NC_VISION_GPU": "0",
+            "MAYA_NC_KV_RING_TAPER": "1",
+            "MAYA_NC_IDX_Q8": "1",
+            "MAYA_NC_HOST_EMBD": "1",
+            "MAYA_NC_IDX_WMMA8_DECODE": "1",
+            "MAYA_NC_HIP_WMMA_MQA_Q8": "1",
+            "MAYA_NC_KV_MIRROR": "1",
+            "MAYA_NC_ROUTE_WMMA": "1",
+            "MAYA_NC_SLOT_KEEP": "1",
+            "MAYA_NC_TP_CPU": "1",
+            "MAYA_NC_TP_MIXED_ROOM_MIB": "3300,3300,3300,3300",
+            "MAYA_NC_SETDEV_CACHE": "1",
+            "MAYA_NC_DECODE_NOSYNC": "1",
+            "MAYA_NC_TP_CPU_STAGE_PCT": "75"
+          }
+        },
+        "layersplit": {
+          "backend": "maya",
+          "context": 524288,
+          "visible_devices": "0,1,2,3",
+          "load_timeout_s": 900,
+          "served_model_name": "maya-nemochonk-flash-bspar",
+          "maya_gpus": [
+            0,
+            1,
+            2,
+            3
+          ],
+          "maya_args": [
+            "--backend",
+            "hip",
+            "--model",
+            "/mnt/models/nemochonk-flash-bspar-pruned-q8/NemoChonk-Flash-422B-A24B-Preview-abliterated-Q8Dense-Pruned-MXFP4-MTP-00001-of-00006.gguf",
+            "--max-context",
+            "524288",
+            "--kv",
+            "auto",
+            "--kv-streaming",
+            "on",
+            "--kv-resident",
+            "32768",
+            "--drafting",
+            "mtp",
+            "--reserve-gb",
+            "2.0",
+            "--layer-split",
+            "14,16,11,11"
+          ],
+          "maya_server": {
+            "reasoning_effort": "high",
+            "shared": {
+              "max_tokens": 262144
+            }
+          },
+          "temperature": 1.0,
+          "top_p": 1.0,
+          "min_p": 0.005,
+          "maya_env": {
+            "MAYA_NC_VISION_GPU": "0",
+            "MAYA_NC_KV_RING_TAPER": "1",
+            "MAYA_NC_IDX_Q8": "1",
+            "MAYA_NC_HOST_EMBD": "1",
+            "MAYA_NC_IDX_WMMA8_DECODE": "1",
+            "MAYA_NC_HIP_WMMA_MQA_Q8": "1",
+            "MAYA_NC_KV_MIRROR": "1",
+            "MAYA_NC_ROUTE_WMMA": "1",
+            "MAYA_NC_SLOT_KEEP": "1"
+          }
         }
       }
     }
