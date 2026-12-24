@@ -38,13 +38,15 @@ ARG MAYA_REPO=https://github.com/mw00/project-maya.git
 # 0040: CPU-lane next-band MXFP4 prefetch (rebased on v1.2.39).
 # 0041: sync HY4_TP_PSTREAM pinned-expert map (ps_of/ps_ex/ps_mem) on HY4_TP_HOT swaps + preserve upstream err.
 # 0042: opt-in HY4_TP_PSTREAM_PIPE=<N> 2-bank async DMA/compute ping-pong overlap in experts_streamed.
+# 0043: enable --dfly2 under TP (use lane_layers() in dfly_load/ext_rebind, guard dfly_snap to head_gpu, guard head_tp).
+# 0044: PR #2186 — DFly2.1 drafter support (fuse012, sample_from_anchor, rank-128 logit correction).
 ARG MAYA_REF=cc01646f2ce1cc27e4587415f3d645723b469714
 ARG ROCM_TARBALL=https://nightly.repo.amd.com/rocm/core/tarball/therock-dist-linux-gfx110X-all-10.4.0a20261217.tar.gz
 # the ggml maya.py's setup pins (third_party/llama.cpp)
 ARG LLAMA_CPP_COMMIT=3cf03257f219afbe7334045ff7c6a06ac68c627d
 ARG GPU_TARGETS=gfx1100
-# hipcc peaks several GB per TU; -j$(nproc) OOM-kills the clang backend on this 60 GB box.
-ARG BUILD_JOBS=8
+# ubt26 has 44C/88T and 1 TiB RAM; override with --build-arg BUILD_JOBS=8 on smaller hosts.
+ARG BUILD_JOBS=44
 ENV DEBIAN_FRONTEND=noninteractive
 
 RUN apt-get update && apt-get install -y --no-install-recommends \

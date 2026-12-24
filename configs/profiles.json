@@ -3529,7 +3529,7 @@
             "on",
             "--chunk",
             "4096",
-            "--mtp",
+            "--dfly2",
             "--pin-experts",
             "--pin-engram",
             "--profile",
