@@ -3500,6 +3500,68 @@
           }
         }
       }
+    },
+    "maya-hy41-flash-angelslim": {
+      "default": "default",
+      "profiles": {
+        "default": {
+          "backend": "maya",
+          "context": 524288,
+          "visible_devices": "0,1,2,3",
+          "load_timeout_s": 600,
+          "served_model_name": "maya-hy41-flash-angelslim",
+          "maya_gpus": [
+            0,
+            1,
+            2,
+            3
+          ],
+          "maya_args": [
+            "--pack",
+            "/mnt/models/hy4.1-flash-angelslim/maya-hy4",
+            "--max-context",
+            "524288",
+            "--kv",
+            "q8",
+            "--tp",
+            "auto",
+            "--vision",
+            "on",
+            "--chunk",
+            "4096",
+            "--mtp",
+            "--pin-experts",
+            "--pin-engram",
+            "--profile",
+            "/mnt/models/hy4.1-flash-angelslim/maya-hy4/expert-profile.bin",
+            "--kv-streaming",
+            "on",
+            "--kv-resident",
+            "32768"
+          ],
+          "maya_server": {
+            "reasoning_effort": "high",
+            "shared": {
+              "max_tokens": 32768
+            }
+          },
+          "temperature": 0.9,
+          "top_p": 1.0,
+          "maya_env": {
+            "HY4_HOT": "1",
+            "HY4_TP_HOT": "1",
+            "HY4_HOT_FILE": "/mnt/models/hy4.1-flash-angelslim/maya-hy4/expert-hot.bin",
+            "HY4_KV_GROW": "1",
+            "MAYA_HY4_SLOT_KEEP": "1",
+            "HY4_TP_STAGE_REUSE": "1",
+            "HY4_ATTN_WMMA": "1",
+            "HY4_RDNA_FUSED": "1",
+            "HY4_ATTN_WIN_WMMA": "1",
+            "HY4_STREAM_PIPE": "1",
+            "HY4_FUSED_MIN_T": "32"
+          }
+        }
+      }
     }
   }
 }

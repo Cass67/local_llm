@@ -9,7 +9,9 @@ before -> after as that change's gain. The figures do not chain into one number.
 
 ## Live now
 
-**Model (2026-12-24, Maya v1.2.38 + 0013/0017/0022/0025/0027–0033/0033b/0034–0040 + ROCm 10.4.0a20261217):** `maya-nemochonk-flash-bspar` (`bspar` Flash-422B-A24B abliterated, shrunk to `192.58 GiB` at `/mnt/models/nemochonk-flash-bspar-pruned-q8/`, `maya-nemochonk`) profile `default` on cluster `0663b08f`, port 8088 (and router `:3200`), ctx 524288, image `local-llm-runner-maya:latest` = `:v1.2.38-rocm104-ds4prs-strata-nc-p40` (`404941d478ba`), **4x** RX 7900 XT (`05:00.0`, `08:00.0`, `a3:00.0`, `a6:00.0`), TP=4 + `MAYA_NC_TP_CPU=1` + `MAYA_NC_BATCH_MAX=4096` + `room=3200` + `STAGE_PCT=75` + `MAYA_NC_RAM_SKIP_W=0.16`, `3,618` VRAM / `14,814` RAM / `0` NVMe, `v1.2.38` bench: `warmup-fib` `69.8`, `python-lru` `64.6`, `cpp-spsc` `57.7`, `14.4K` prefill **`521.8 tok/s`**, `math-check` `100283` exact (`68.2 tok/s`). Fallback profile `layersplit` keeps `14,16,11,11`.
+**Model (2026-12-24, Maya v1.2.39 + `maya-hy4` 512K + Vision + `--chunk 4096` + MTP):** `maya-hy41-flash-angelslim` (`AngelSlim/Hy4.1-flash-GGUF` `Q4_K_M`, `157 GiB` + `peasantsmith` `mmproj-Hy4.1-Flash.gguf` `749 MiB`, packed at `/mnt/models/hy4.1-flash-angelslim/maya-hy4/`, `maya-hy4`, 42 layers + 1 MTP + 4 Engram layers + vision tower, 512 experts / 16 active) profile `default` on cluster `0663b08f`, port 8088 (and router `:3200`), ctx **`524288`** (`--kv q8 --kv-streaming on --kv-resident 32768 --tp auto --vision on --chunk 4096 --mtp --pin-experts --pin-engram --profile .../expert-profile.bin`), `maya_env`: `HY4_HOT=1`, `HY4_TP_HOT=1`, `HY4_HOT_FILE=.../expert-hot.bin`, `HY4_KV_GROW=1`, `MAYA_HY4_SLOT_KEEP=1`, `HY4_TP_STAGE_REUSE=1`, `HY4_ATTN_WMMA=1`, `HY4_RDNA_FUSED=1`, `HY4_FUSED_MIN_T=32`, `HY4_ATTN_WIN_WMMA=1`, `HY4_STREAM_PIPE=1`. Image `local-llm-runner-maya:latest` = `:v1.2.39-rocm104-ds4prs-strata-nc-p40` (`18ad6b197124`), **4x** RX 7900 XT (`05:00.0`, `08:00.0`, `a3:00.0`, `a6:00.0`), `10,496 / 20,992` routed experts in VRAM (`50%`, `86.4–87.5%` hit on coding), `4.58 GB` pinned host KV, rest on `44` CPU threads, `79.5 GB` VRAM (default `715 MiB` reserve; `CUDA0: 80`, `CUDA1: 152`, `CUDA2: 152`, `CUDA3: 730 MiB` free above reserve), loaded in `47.6 s` + warmed up in `5.1 s`, **MTP Q8_0 active** (**`74–78%`** draft acceptance), vision tower `815 MB` in host RAM (borrows `~828 MiB` from `4586 MB` prompt buffers). Matched bench (`seed=42`, `temp=0.9`, uncached 12.6K): `warmup-fib` **`67.66 tok/s`**, `python-lru` **`61.03 tok/s`**, `cpp-spsc` **`60.25 tok/s`**, `prefill-14k` **`725.4 tok/s`** (`17.4 s`) / **`46.90 tok/s`** decode, `math-check` `100283` exact (`50.3 tok/s`).
+
+**Previous live NemoChonk reference (`maya-nemochonk-flash-bspar`, stopped):** `bspar` Flash-422B-A24B abliterated, shrunk to `192.58 GiB` at `/mnt/models/nemochonk-flash-bspar-pruned-q8/`, `maya-nemochonk`, profile `default`, ctx 524288, TP=4 + `MAYA_NC_TP_CPU=1` + `MAYA_NC_BATCH_MAX=4096` + `room=3200` + `STAGE_PCT=75` + `MAYA_NC_RAM_SKIP_W=0.16`, `3,618` VRAM / `14,814` RAM / `0` NVMe, `v1.2.38` bench: `warmup-fib` `69.8`, `python-lru` `64.6`, `cpp-spsc` `57.7`, `14.4K` prefill **`521.8 tok/s`**, `math-check` `100283` exact (`68.2 tok/s`). Fallback profile `layersplit` keeps `14,16,11,11`.
 
 **Previous live DS4 reference (`maya-dsv41-1214-heabsy`, stopped):** `heabsy/DeepSeek-V4.1-Flash-1214-Uncensored-GGUF` `MXFP4` shards 1–7 + `unsloth` `engram-IQ4_NL` + `heabsy` `dspark-BF16` + `peasantsmith` 1214 `vision`, `maya-ds4`, ctx 524288 (`--tp 4`, `--reserve-mib 1024`, `--dspark on`, `--vision on`, `--experts 6`, `--prefill-chunk 24576`), `2905 / 2936 / 2936 / 2936` VRAM experts, `12,746` CPU-lane experts (`239.6 GB`, 2 NUMA parts, `44T`). `v1.2.38` A/B (`seed=42`, `temp=1.0`): `warmup-fib` `42.47`, `python-lru` `57.67`, `cpp-spsc` **`80.25 tok/s`** decode (`91.3%` hit), uncached prefill **`1,339.4 tok/s`** (`17.4K`) / **`1,753.1 tok/s`** (`34.1K`, up from `1,533.7` at `30.4K` on `v1.2.35`), `math-check` `100283` exact (`53.26 tok/s`). Opt-in `MAYA_DS4_FAT_MXFP4=1` (`#2137`) tested and reverted (`1,320.9` / `1,708.3 tok/s`, `-1.4%` / `-2.6%` prefill).
 
@@ -78,6 +80,101 @@ DS4 (stopped) prefill ~375 tok/s at 40K warm, ~525 -> ~440 tok/s per chunk acros
 backed by 13.9 GB of pinned RAM. Indexer keys remain in VRAM. The GPU expert pools total 55.5 GiB.
 
 ## Log
+
+### 2026-12-24 `maya-hy41-flash-angelslim`: remove `--reserve-gb` to restore MTP alongside `--chunk 4096 --kv-resident 32768`
+
+- What: tried `--reserve-gb 0.7,0.85,0.85,0.85` (still skipped MTP), then removed `--reserve-gb` completely and restarted cluster `0663b08f`.
+- Why: user requested MTP back on; `--reserve-gb 1.0` and `0.7,0.85,0.85,0.85` both prevented the MTP block from loading (`the MTP block is not loaded...`).
+- Effect: `running`, `Restarts=0`, `8088:200`, `3200:200`, **MTP Q8_0 loaded (`6.5 s`)**, `10,496 / 20,992` VRAM experts (`50%`), `47.6 s` load + `5.1 s` warmup, restoring **`67.66 / 61.03 / 60.25 tok/s` coding decode** + **`725.4 tok/s` uncached 12.6K prefill**.
+- Rollback: add `"--reserve-gb", "1.0"` back to `maya_args` and restart `0663b08f`.
+- Commit: uncommitted (pending).
+
+### 2026-12-24 `maya-hy41-flash-angelslim`: add `--reserve-gb 1.0` for safe VRAM headroom (`749–844 MiB` free/card)
+
+- What: added `--reserve-gb 1.0` to `maya-hy41-flash-angelslim` (keeping `--chunk 4096 --kv-resident 32768 --kv-streaming on --kv q8 --vision on --mtp` and `HY4_FUSED_MIN_T=32`).
+- Why: default `715 MiB` reserve left only `21–44 MiB` OS-level free VRAM on GPUs 0/2/3 (`rocm-smi`) with MTP loaded.
+- Effect: `running`, `Restarts=0`, `8088:200`, `3200:200`, load `40.7 s` + warmup `5.0 s`, `11,029 / 20,992` VRAM experts (`53%`), `77.3 GB` VRAM, **`749–844 MiB` free/card on `rocm-smi`** (`846 MiB` engine free above `953 MiB` reserve). Note: `--reserve-gb 1.0` pushed the MTP block off GPU 0. Matched bench (`seed=42`, `temp=0.9`, uncached 12.6K):
+  - `warmup-fib`: `48.00 tok/s` (`84.7%` hit)
+  - `python-lru`: `45.91 tok/s` (`87.9%` hit)
+  - `cpp-spsc`: `47.31 tok/s` (`88.9%` hit)
+  - `prefill-14k` (`12,626` uncached): **`762.0 tok/s`** (`16.6 s`) / `39.69 tok/s` decode (`81.0%` hit)
+  - `math-check`: `39.5 tok/s` (`100283` exact, `76.8%` hit)
+- Rollback: remove `--reserve-gb 1.0` from `maya_args` and restart `0663b08f` (restores MTP `67.7 / 61.0 / 60.3 tok/s` decode and `725.4 tok/s` prefill).
+- Commit: uncommitted (pending).
+
+### 2026-12-24 `maya-hy41-flash-angelslim`: `--kv-resident 32768` unlocks MTP alongside `--chunk 4096` (**725.4 tok/s prefill + 60–68 tok/s decode**)
+
+- What: lowered `--kv-resident` from `65536` to `32768` on `maya-hy41-flash-angelslim` (keeping `--chunk 4096`, `HY4_FUSED_MIN_T=32`, `524288` ctx, `--vision on`, `--mtp`, `--kv q8 --kv-streaming on`).
+- Why: fit the MTP block (`BF16 -> Q8_0`) alongside `--chunk 4096`'s `4586 MB` prompt buffers so we get both fast prefill and speculative decode.
+- Effect: `running`, `Restarts=0`, `8088:200`, `3200:200`, load `47.6 s` + warmup `5.1 s`, `10,496 / 20,992` VRAM experts (`50%`), `4.58 GB` pinned host KV, **MTP Q8_0 loaded (`6.5 s`)**, engine free VRAM `80 / 846 / 152 / 152 MiB` (above `715 MiB` reserve; `rocm-smi` OS-level free `44 / 751 / 23 / 21 MiB`). Matched bench (`seed=42`, `temp=0.9`, `top_p=1.0`, uncached 12.6K nonce):
+  - `warmup-fib`: **`67.66 tok/s`**
+  - `python-lru`: **`61.03 tok/s`** (`MTP 503/648` = `78%`, `86.4%` hit)
+  - `cpp-spsc`: **`60.25 tok/s`** (`MTP 458/587` = `78%`, `87.5%` hit)
+  - `prefill-14k` (`12,626` uncached): **`725.4 tok/s`** (`17.4 s`, **`+46%`** vs `chunk=2048`) / **`46.90 tok/s`** decode (`MTP 27/39`)
+  - `math-check`: **`50.3 tok/s`** (`MTP 102/138`, **`100283`** exact, `77.2%` hit)
+- Rollback: restore `~/.local/share/local_llm/profiles.json.bak-20261224-pre-hy4-prefill` (for `--chunk 2048 --kv-resident 65536 + MTP`) or set `--kv-resident 65536` and restart `0663b08f`.
+- Commit: uncommitted (pending).
+
+### 2026-12-24 `maya-hy41-flash-angelslim`: prefill sweep (`--chunk 4096` + `HY4_FUSED_MIN_T=32` -> **785.7 tok/s**, +58%)
+
+- What: swept `--chunk 4096`, `--chunk 8192`, `HY4_FUSED_MIN_T=32`, and `HY4_TP_PSTREAM=1` + `HY4_TP_PSTREAM_ASYNC=1` on `v1.2.39` (`524288` ctx, `--vision on`, `--kv q8 --kv-streaming on --kv-resident 65536`). Backed up `ubt26:~/.local/share/local_llm/profiles.json` to `profiles.json.bak-20261224-pre-hy4-prefill`.
+- Why: `--chunk 2048` re-streamed ~43 GB of cold experts over PCIe every 2,048 tokens (`~500 tok/s` ceiling), and `HY4_FUSED_MIN_T=256` kept `HY4_RDNA_FUSED` idle at `chunk=2048`.
+- Effect:
+  - **2048 baseline (`MTP ON`):** `11,603` VRAM, prefill **`497.9 tok/s`** (`25.3 s`), decode `68.30 / 64.65 / 56.30 tok/s`.
+  - **Round A (`--chunk 4096`, `HY4_FUSED_MIN_T=32` — LIVE):** `running`, `Restarts=0`, `8088:200`, `3200:200`, load `41.3 s`, `11,357` VRAM (`54%`), prompt buffers `4586 MB` (MTP not loaded), **`prefill-14k` `785.7 tok/s` (`16.1 s`, +58%)** / decode `38.42 tok/s`, coding decode `43.96 / 44.29 / 46.50 tok/s`, `math-check` `100283` exact (`40.4 tok/s`).
+  - **Round B (`--chunk 8192`, dropped):** exceeded VRAM (`Restarts=3`).
+  - **Round C (`--chunk 4096` + `HY4_TP_PSTREAM=1`, `HY4_TP_PSTREAM_ASYNC=1`, dropped):** loaded cleanly (`41.1 GB` NUMA-local pinned) and decoded `47.51–49.41 tok/s`, but uncached prefill hit `GPU 1: layer 1: an FFN kernel did not take its shapes` (HTTP 400).
+- Rollback: restore `~/.local/share/local_llm/profiles.json.bak-20261224-pre-hy4-prefill` and restart `0663b08f` (restores `--chunk 2048` with MTP `68.3 / 64.7 / 56.3 tok/s` decode and `497.9 tok/s` prefill).
+- Commit: uncommitted (pending).
+
+### 2026-12-24 `maya-hy41-flash-angelslim`: enable vision (`peasantsmith` `mmproj-Hy4.1-Flash.gguf`)
+
+- What: downloaded `peasantsmith/Hy4.1-Flash-Maya-GGUF` `vision/mmproj-Hy4.1-Flash.gguf` (`749 MiB`) to `/mnt/models/hy4.1-flash-angelslim/mmproj-Hy4.1-Flash.gguf`, repacked `/mnt/models/hy4.1-flash-angelslim/maya-hy4/` via `tools/hy4/pack_gguf.py --mmproj ...` (`1857` tensors, `expert-hot.bin` / `expert-profile.bin` preserved), backed up `ubt26:~/.local/share/local_llm/profiles.json` to `profiles.json.bak-20261224-pre-hy4-vision`, switched `--vision off` -> `--vision on`, and restarted cluster `0663b08f`.
+- Why: `AngelSlim/Hy4.1-flash-GGUF` shipped text-only GGUFs, causing HTTP 400 on image requests.
+- Effect: `running`, `Restarts=0`, `8088:200` (`context_length: 524288`, `input_modalities: ["text", "image"]`), `3200:200`, loaded in **`47.5 s`** + warmed up in **`4.3 s`** (including a picture), **`11,603 / 20,992` VRAM experts (`55%`, unchanged)**, **MTP active (`BF16 -> Q8_0`)**, vision tower `815 MB` in host RAM (borrows `~828 MiB` from prompt buffers while encoding; 0 permanent VRAM cost, up to 4194304 px / 4162 image tokens). Verified: 32×32 solid red PNG probe returned **`'Red'`** in **`1.75 s`** (`55.54 tok/s`, `MTP 17/22`, `78.8%` hit); `math-check` ran at **`67.1 tok/s`** (`MTP 104/166`, `92.0%` hit).
+- Rollback: restore `~/.local/share/local_llm/profiles.json.bak-20261224-pre-hy4-vision` and restart `0663b08f`.
+- Commit: uncommitted (pending).
+
+### 2026-12-24 `maya-hy41-flash-angelslim`: enable `524288` ctx via `--kv-streaming on --kv-resident 65536` (also unlocks MTP -> **68.3 tok/s**)
+
+- What: switched `maya-hy41-flash-angelslim` from `--max-context 262144` to `--max-context 524288 --kv-streaming on --kv-resident 65536` (keeping `--kv q8` and all `v1.2.39` R4 flags). Backed up `ubt26:~/.local/share/local_llm/profiles.json` to `profiles.json.bak-20261224-pre-hy4-512k`, restarted cluster `0663b08f`, and synced both local and remote `configs/`.
+- Why: full 512K context requested; streaming the indexed layers beyond 65K to pinned host RAM (`4.58 GB`) avoids the unstreamed `524288` segfault and frees VRAM on GPU 0.
+- Effect: `running`, `Restarts=0`, `8088:200` (`context_length: 524288`), `3200:200`, loaded in **`48.0 s`**, warmed up in `3.5 s`, **`11,603 / 20,992` VRAM experts (`55%`, +164 vs 262K)**, `4.58 GB` pinned host KV, **MTP block loaded (`BF16 -> Q8_0`, 6.5 s) and drafted at `71–76%` acceptance**! Matched bench (`seed=42`, `temp=0.9`, `top_p=1.0`):
+  - `warmup-fib`: **`68.30 tok/s`** (`MTP 107/141`, `88.2%` hit; up from `50.13` at 262K / `28.60` bare = **`+139%`**)
+  - `python-lru`: **`64.65 tok/s`** (`MTP 474/641`, `89.5%` hit; **`+124%`** vs bare)
+  - `cpp-spsc`: **`56.30 tok/s`** (`MTP 411/554`, `90.3%` hit; **`+93%`** vs bare)
+  - `prefill-14k` (`12,618` new): **`497.9 tok/s`** prefill / **`50.46 tok/s`** post-14K decode (`MTP 31/46`, `84.9%` hit)
+  - `math-check`: **`51.4 tok/s`** (`MTP 104/147`, **`100283`** exact, `82.7%` hit)
+- Rollback: restore `~/.local/share/local_llm/profiles.json.bak-20261224-pre-hy4-512k` and restart `0663b08f`.
+- Commit: uncommitted (pending).
+
+### 2026-12-24 `maya-hy41-flash-angelslim`: upgrade to Maya `v1.2.39` (`cc01646f`, `18ad6b197124`) and tune Hy4.1-Flash (+75% decode, +70% prefill)
+
+- What: rebased Maya patch stack onto `v1.2.39` (`cc01646f2ce1cc27e4587415f3d645723b469714`), dropped upstreamed `0033b`/`0034`/`0035`, regenerated `0036`–`0040` (`src/` only, all 16 patches clean-room verified), backed up `ubt26:~/git/local_llm/runner/maya` -> `maya.bak-20261224-pre-v1239`, built `local-llm-runner-maya:v1.2.39-rocm104-ds4prs-strata-nc-p40` (`18ad6b197124`, `16.5 GB`, tagged `:latest`), and ran a 5-round matched A/B sweep (`seed=42`, `temp=0.9`, `top_p=1.0`, `ctx=262144`) on `maya-hy41-flash-angelslim`. Backed up `~/.local/share/local_llm/profiles.json` to `profiles.json.bak-20261224-pre-hy4-tune`.
+- Why: maximize `Hy4.1-flash` decode and prefill speed on 4× RX 7900 XT using live `v1.2.38` knobs and new `v1.2.39` RDNA3 kernels (`#1805` `HY4_RDNA_FUSED`, `#1806` `HY4_ATTN_WIN_WMMA`, `#1432` `HY4_LEND`, `#2028` `--kv rq4`, `#1565` `streamed_pipe` fix).
+- Effect (`running`, `Restarts=0`, `8088:200`, `3200:200`):
+  - **Baseline (`v1.2.38` bare):** load `24.0 s`, `warmup-fib` `28.60`, `python-lru` `28.82`, `cpp-spsc` `29.21`, `prefill-14k` `294.0` / `28.98`, `math-check` `29.69` (`100283`), hit `55.1–55.9%`.
+  - **R1 (`--mtp --pin-experts --pin-engram`):** load `40.4 s`, `python-lru` `28.78`, `cpp-spsc` `29.05`, `prefill-14k` `296.9` / `28.67`, `math-check` `29.70` (`100283`), hit `54.1–55.1%` (`11,439` VRAM).
+  - **R2 (+ `--profile`, `HY4_HOT=1`, `HY4_TP_HOT=1`, `HY4_KV_GROW=1`, `MAYA_HY4_SLOT_KEEP=1`):** load `40.2 s`, `warmup-fib` `43.85`, `python-lru` `40.04`, `cpp-spsc` `43.44`, `prefill-14k` `303.0` / `37.41`, `math-check` `32.3` (`100283` on re-check), hit `79.6–85.9%`.
+  - **R3 (+ `HY4_TP_STAGE_REUSE=1`, `HY4_ATTN_WMMA=1`):** load `40.6 s`, `warmup-fib` `46.65`, `python-lru` `45.27`, `cpp-spsc` `45.79`, `prefill-14k` `491.5` / `41.10`, `math-check` `40.8` (`100283`), hit `86.9–90.0%`.
+  - **R3b (+ `HY4_TP_PSTREAM=1`, `HY4_TP_PSTREAM_ASYNC=1`, removed `--profile-out`, dropped):** `prefill-14k` failed HTTP 400 (`GPU 1: layer 1: an FFN kernel did not take its shapes`).
+  - **R4 (`v1.2.39` + `HY4_RDNA_FUSED=1`, `HY4_ATTN_WIN_WMMA=1`, `HY4_STREAM_PIPE=1` — LIVE; `HY4_LEND` is off under TP):** load `39.1 s`, `warmup-fib` **`50.13`** (**`+75%`**), `python-lru` **`47.06`** (**`+63%`**), `cpp-spsc` **`49.13`** (**`+68%`**), `prefill-14k` **`500.7`** (**`+70%`**) / `38.89`, `math-check` **`41.0`** (`100283`), hit **`88.6–89.3%`**.
+  - **R5 (`--kv rq4`, dropped `--mtp`, reverted):** `12,259` VRAM (`58%`), hit `89.3–91.2%`, but slower everywhere (`46.01`, `45.87`, `47.76`, `495.5`, `40.1` `math_ok=False`).
+- Rollback: `docker tag local-llm-runner-maya:v1.2.38-rocm104-ds4prs-strata-nc-p40 local-llm-runner-maya:latest`, restore `~/.local/share/local_llm/profiles.json.bak-20261224-pre-hy4-tune`, restart `0663b08f`.
+- Commit: uncommitted (pending).
+
+### 2026-12-24 `maya-hy41-flash-angelslim`: download, pack, switch to `ctx=262144`, and bring live
+
+- What: downloaded `AngelSlim/Hy4.1-flash-GGUF` `Q4_K_M` (`157 GiB`, 2 shards) to `/mnt/models/hy4.1-flash-angelslim/`, packed via `tools/hy4/pack_gguf.py --mmproj none` into `/mnt/models/hy4.1-flash-angelslim/maya-hy4/` (`1416` tensors, 42 layers + 1 MTP, 4 Engram layers, text only), added `maya-hy41-flash-angelslim` profile locally and on `ubt26` (backed up `~/.local/share/local_llm/profiles.json` to `profiles.json.bak-20261224-pre-hy41`), lowered `--max-context` from `524288` (which segfaulted `EXIT=139`) to `262144` (without `--mtp`), and started cluster `0663b08f` via management API.
+- Why: run `Hy4.1-flash` (`hy_v4_flash` architecture) live on `ubt26` using existing `maya-hy4` in `v1.2.38`.
+- Effect: `running`, `Restarts=0`, `8088:200`, `3200:200`, loaded in **`24.0 s`**, warmed up in **`3.9 s`**, **`11,603 / 20,992` routed experts in VRAM (`55%`)**, rest on `44` CPU threads, `80.1 GB` VRAM (`212 / 212 / 304 / 212 MiB` free), prompt route measured once in `24 s` (CPU lane `15.83 us`/expert-token, GPU 2 streams `119 us`/MB). Matched benchmark (`seed=42`, `temp=0.9`, `top_p=1.0`, server-side timings):
+  - `warmup-fib`: `216` tok, **`28.60 tok/s`** (`55.1%` hit, `8.05 s` wall)
+  - `python-lru`: `1024` tok, **`28.82 tok/s`** (`55.5%` hit, `35.97 s` wall)
+  - `cpp-spsc`: `1024` tok, **`29.21 tok/s`** (`55.1%` hit, `35.44 s` wall)
+  - `prefill-14k` (`12,633` pt = `15` reused + `12,618` read): **`294.0 tok/s`** prefill (`42.92 s`), **`28.98 tok/s`** decode (`64` tok, `55.9%` hit)
+  - `math-check` (`347 × 289`): **`100283`** exact, **`29.69 tok/s`** (`186` tok, `55.6%` hit)
+- Rollback: `POST http://127.0.0.1:3100/api/clusters/0663b08f/start` with `{"family":"maya-nemochonk-flash-bspar","profile":"default"}` (or restore `~/.local/share/local_llm/profiles.json.bak-20261224-pre-hy41`).
+- Commit: uncommitted (pending).
 
 ### 2026-12-24 `maya-dsv41-1214-heabsy`: test `v1.2.38` DS4 speedups (`#2139`, `#2137` `MAYA_DS4_FAT_MXFP4=1`)
 

@@ -1,0 +1,12 @@
+{
+  "family": "maya-hy41-flash-angelslim",
+  "alias": "maya-hy41-flash-angelslim",
+  "model_name": "Hy4.1-Flash AngelSlim Q4_K_M (Maya maya-hy4)",
+  "profile": "default",
+  "context": 524288,
+  "reasoning": true,
+  "config": {
+    "backend": "maya",
+    "ctx": 524288
+  }
+}

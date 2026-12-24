@@ -1,8 +1,8 @@
 diff --git a/src/nemochonk/gpu/nc_gpu_backend.cu b/src/nemochonk/gpu/nc_gpu_backend.cu
-index 68137b2e..f948e155 100644
+index 1fd88849..e4a672bc 100644
 --- a/src/nemochonk/gpu/nc_gpu_backend.cu
 +++ b/src/nemochonk/gpu/nc_gpu_backend.cu
-@@ -27087,11 +27087,11 @@ class cuda_backend final : public backend {
+@@ -26940,11 +26940,11 @@ class cuda_backend final : public backend {
                                  const bool g_any_iq = (pl->ffn_up_exps.type != T_MXFP4 || pl->ffn_down_exps.type != T_MXFP4);
                                  const bool probe_wmma_ok =
  #if defined(MAYA_USE_HIP)
@@ -16,7 +16,7 @@ index 68137b2e..f948e155 100644
  #endif
                                  if (probe_wmma_ok && d.stream) {
                                      constexpr int kOffPos   = DevCtx::kStageBatch;
-@@ -27113,7 +27113,7 @@ class cuda_backend final : public backend {
+@@ -26966,7 +26966,7 @@ class cuda_backend final : public backend {
                                                           cudaMemcpyHostToDevice, d.stream));
  #if defined(MAYA_USE_HIP)
                                      static const bool no_moe_up_k64_p = (env_flag("MAYA_NC_NO_MOE_UP_K64") == 1);
@@ -25,7 +25,7 @@ index 68137b2e..f948e155 100644
                                      if (hip_up_k64_p) {
                                          prep_x_bf16_kernel<<<T_wp, 256, 0, d.stream>>>(d.ws.latent, (int) L_, reinterpret_cast<uint16_t *>(d.ws.x16), (int) L_);
                                      }
-@@ -27121,38 +27121,38 @@ class cuda_backend final : public backend {
+@@ -26974,38 +26974,38 @@ class cuda_backend final : public backend {
                                      auto run_wmma_probe = [&]() {
                                          if (pl->ffn_up_exps.type == T_MXFP4) {
                                              if (hip_up_k64_p) {
@@ -73,7 +73,7 @@ index 68137b2e..f948e155 100644
                                                  d.stage_meta_d[0], d.stage_meta_d[0] + kOffPos, d.ws.moe_sorted_pairs,
                                                  d.stage_meta_d[0] + kNuniqPos, d.ws.router_wts, exp_up_bf16_p, d.ws.buf_a, d.stream);
                                          }
-@@ -27165,39 +27165,39 @@ class cuda_backend final : public backend {
+@@ -27018,39 +27018,39 @@ class cuda_backend final : public backend {
                                      static const bool no_moe_k64_p = (env_flag("MAYA_NC_NO_MOE_K64") == 1);
                                      auto run_wmma_probe = [&]() {
                                          if (pl->ffn_up_exps.type == T_MXFP4) {
@@ -123,7 +123,7 @@ index 68137b2e..f948e155 100644
                                                  d.stage_meta_d[0], d.stage_meta_d[0] + kOffPos, d.ws.moe_sorted_pairs,
                                                  d.stage_meta_d[0] + kNuniqPos, d.ws.router_wts, exp_up_h_p, d.ws.buf_a, d.stream);
                                          }
-@@ -35624,7 +35624,7 @@ class cuda_backend final : public backend {
+@@ -33786,7 +33786,7 @@ class cuda_backend final : public backend {
  #else
          const bool wmma_en = true;
  #endif
@@ -132,7 +132,7 @@ index 68137b2e..f948e155 100644
                                    up_m, dn_m, up_tbl, dn_tbl, w, latent_d, ids_d, wts_d, routed_out_d,
                                    T, st, max_owned, latent_bf16, signal_flag, signal_seq, skip_reduce,
                                    /*rhelper_small_t=*/rhelper_lead_);
-@@ -37599,30 +37599,30 @@ class cuda_backend final : public backend {
+@@ -35059,30 +35059,30 @@ class cuda_backend final : public backend {
          const int32_t * up_xq = t1_pre_ready ? w.lat_xq : w.xq;
          const float *   up_xd = t1_pre_ready ? w.lat_xd : w.xd;
          if (l.ffn_up_exps.type == T_MXFP4) {
@@ -170,7 +170,7 @@ index 68137b2e..f948e155 100644
                  w.moe_uniq_eids, w.moe_exp_off, w.moe_sorted_pairs, w.moe_n_uniq,
                  w.ov_rwts, w.xq, w.xd, w.buf_a, false, st);
          }
-@@ -37659,26 +37659,26 @@ class cuda_backend final : public backend {
+@@ -35119,26 +35119,26 @@ class cuda_backend final : public backend {
          const bool vram_t1_mx = vram_t_ok && (ov_t1_pre_env != 0) &&
                                  (l.up_table_d != nullptr) && (l.dn_table_d != nullptr) &&
                                  (l.ffn_up_exps.type == T_MXFP4) && (l.ffn_down_exps.type == T_MXFP4) &&
@@ -203,7 +203,7 @@ index 68137b2e..f948e155 100644
                  }
              } else {
                  const int max_u = std::min<int>((int) n_exp_, n_pairs);
-@@ -37687,20 +37687,20 @@ class cuda_backend final : public backend {
+@@ -35147,20 +35147,20 @@ class cuda_backend final : public backend {
                  NCCK(cudaGetLastError());
                  if (vram_t1_mx) {
                      nc_sycl::launch_fp32_moe_up_grouped(sq, l.ffn_up_exps.d, l.up_table_d, l.ffn_up_exps.expert_stride,
@@ -228,7 +228,7 @@ index 68137b2e..f948e155 100644
                          w.moe_uniq_eids, w.moe_exp_off, w.moe_sorted_pairs, w.moe_n_uniq, max_u,
                          w.ov_rwts, w.exp_up, w.buf_a, /*compact_up=*/false);
                  }
-@@ -38020,25 +38020,25 @@ class cuda_backend final : public backend {
+@@ -35480,25 +35480,25 @@ class cuda_backend final : public backend {
  #if defined(MAYA_USE_SYCL)
              static const int ov_fp32_moe_env = env_flag("MAYA_NC_SYCL_FP32_MOE");
              if (ov_fp32_moe_env != 0 && l.ffn_up_exps.type == T_MXFP4 && l.ffn_down_exps.type == T_MXFP4 &&
@@ -260,7 +260,7 @@ index 68137b2e..f948e155 100644
                      d_uniq, d_off, d_pairs, d_n_uniq, n_gpu_u,
                      w.ov_rwts, w.exp_up, w.buf_a, /*compact_up=*/false);
              } else
-@@ -38053,30 +38053,30 @@ class cuda_backend final : public backend {
+@@ -35513,30 +35513,30 @@ class cuda_backend final : public backend {
              const int grp_r = 16;
  #endif
              if (l.ffn_up_exps.type == T_MXFP4) {
@@ -298,7 +298,7 @@ index 68137b2e..f948e155 100644
                      d_uniq, d_off, d_pairs, d_n_uniq,
                      w.ov_rwts, w.xq, w.xd, w.buf_a, false, st);
              }
-@@ -38111,12 +38111,12 @@ class cuda_backend final : public backend {
+@@ -35571,12 +35571,12 @@ class cuda_backend final : public backend {
                  nc::mxfp4_moe_cpu_batch(moe_cpu_pool_ptrs_.data(), nh, moe_cpu_scratch_,
                                          n_cpu_u, up_arr, dn_arr,
                                          moe_c_off_.data(), moe_c_toks_.data(), moe_c_wts_.data(),
@@ -313,7 +313,7 @@ index 68137b2e..f948e155 100644
              }
              if (mapped_ret) {
                  std::atomic_thread_fence(std::memory_order_release);
-@@ -38557,12 +38557,12 @@ class cuda_backend final : public backend {
+@@ -36017,12 +36017,12 @@ class cuda_backend final : public backend {
                      nc::mxfp4_moe_cpu_batch(moe_cpu_pool_ptrs_.data(), nh, moe_cpu_scratch_,
                                              n_cpu_u, up_arr, dn_arr,
                                              moe_c_off_.data(), moe_c_toks_.data(), moe_c_wts_.data(),
@@ -328,7 +328,7 @@ index 68137b2e..f948e155 100644
                  }
                  cpu_ran = true;
                  if (rh_stats_en) { rh_stat_cpu_exps_ += (uint64_t) n_cpu_u; }
-@@ -38734,12 +38734,12 @@ class cuda_backend final : public backend {
+@@ -36194,12 +36194,12 @@ class cuda_backend final : public backend {
                          nc::mxfp4_moe_cpu_batch(moe_cpu_pool_ptrs_.data(), nh, moe_cpu_scratch_,
                                                  n_fb_u, up_arr, dn_arr,
                                                  moe_c_off_.data(), moe_c_toks_.data(), moe_c_wts_.data(),
@@ -343,7 +343,7 @@ index 68137b2e..f948e155 100644
                      }
                      have_private_fb = true;
                  }
-@@ -39096,12 +39096,12 @@ class cuda_backend final : public backend {
+@@ -36556,12 +36556,12 @@ class cuda_backend final : public backend {
                      nc::mxfp4_moe_cpu_batch(moe_cpu_pool_ptrs_.data(), nh, moe_cpu_scratch_,
                                              n_cpu_u, up_arr, dn_arr,
                                              moe_c_off_.data(), moe_c_toks_.data(), moe_c_wts_.data(),
@@ -358,7 +358,7 @@ index 68137b2e..f948e155 100644
                  }
                  cpu_ran = true;
                  if (rh_stats_en) { rh_stat_cpu_exps_ += (uint64_t) n_cpu_u; }
-@@ -39235,12 +39235,12 @@ class cuda_backend final : public backend {
+@@ -36695,12 +36695,12 @@ class cuda_backend final : public backend {
                          nc::mxfp4_moe_cpu_batch(moe_cpu_pool_ptrs_.data(), fb_nh, moe_cpu_scratch_,
                                                  n_fb_u, up_arr, dn_arr,
                                                  moe_c_off_.data(), moe_c_toks_.data(), moe_c_wts_.data(),
@@ -373,7 +373,7 @@ index 68137b2e..f948e155 100644
                      }
                      have_private_fb = true;
                  }
-@@ -39300,7 +39300,7 @@ class cuda_backend final : public backend {
+@@ -36760,7 +36760,7 @@ class cuda_backend final : public backend {
  #if defined(MAYA_USE_HIP)
          if (!prefill_early && !l.has_host_stage && devs_[(size_t) l.di].sdma_slots == 0 &&
              !(cpu_moe_ && l.n_ram > 0 && l.ram_n_parts > 0 && !moe_cpu_pool_ptrs_.empty() &&
@@ -382,7 +382,7 @@ index 68137b2e..f948e155 100644
              has_prepped_bf16(w, w.ffn_in, T, (int) E_)) {
              launch_bf16_up_down_pair(w, l.ffn_up_shexp, l.ffn_down_shexp, w.ffn_in, w.ffn_out, (int) Fx_, T, st);
              shexp_done = true;
-@@ -39362,7 +39362,7 @@ class cuda_backend final : public backend {
+@@ -36822,7 +36822,7 @@ class cuda_backend final : public backend {
          bool moe_done = false;
          bool moe_reduced = false;
          if (cpu_moe_ && l.n_ram > 0 && l.ram_n_parts > 0 && !moe_cpu_pool_ptrs_.empty() &&
@@ -390,8 +390,8 @@ index 68137b2e..f948e155 100644
 +            (L_ % 32) == 0 && (l.ffn_width % 32) == 0 && (cpu_moe_max_t_ <= 0 || T <= cpu_moe_max_t_)) {
              if (!prefill_early) {
                  stage_ssd_experts_if_needed(l, w, T, st);
-                 if (!fused_rl) {
-@@ -39471,12 +39471,12 @@ class cuda_backend final : public backend {
+                 if (l.has_ssd && T >= 256 && l.layer_idx < n_layer_) {
+@@ -36934,12 +36934,12 @@ class cuda_backend final : public backend {
                          nc::mxfp4_moe_cpu_batch(moe_cpu_pool_ptrs_.data(), nh, moe_cpu_scratch_,
                                                  n_cpu_u, up_arr, dn_arr,
                                                  moe_c_off_.data(), moe_c_toks_.data(), moe_c_wts_.data(),
@@ -406,7 +406,7 @@ index 68137b2e..f948e155 100644
                      }
                      NCCK(cudaMemcpyAsync(w.routed_norm, h_moe_routed_, (size_t) T * (size_t) L_ * sizeof(float),
                                           cudaMemcpyHostToDevice, st));
-@@ -39561,11 +39561,11 @@ class cuda_backend final : public backend {
+@@ -37032,11 +37032,11 @@ class cuda_backend final : public backend {
              const bool layer_any_iq = (l.ffn_up_exps.type != T_MXFP4 || l.ffn_down_exps.type != T_MXFP4);
              const bool can_stage_wmma =
  #if defined(MAYA_USE_HIP)
@@ -420,7 +420,7 @@ index 68137b2e..f948e155 100644
  #endif
              if (prefill_stage_ok_ && d.stage_ready && can_stage_wmma && T >= 128 &&
                  (int) moe_ram_eids_.size() >= 2) {
-@@ -39677,7 +39677,7 @@ class cuda_backend final : public backend {
+@@ -37162,7 +37162,7 @@ class cuda_backend final : public backend {
  #elif defined(MAYA_USE_HIP)
              static const bool no_moe_up_k64_cm = (env_flag("MAYA_NC_NO_MOE_UP_K64") == 1);
              const bool hip_cm_up_k64 = (!no_moe_up_k64_cm && w.has_wmma && moe_wmma_enabled_ &&
@@ -429,7 +429,7 @@ index 68137b2e..f948e155 100644
                                          (n_gpu_u > 0 || n_stage_u > 0));
              if (hip_cm_up_k64) {
                  prep_x_bf16_kernel<<<T, 256, 0, st>>>(w.latent, (int) L_, reinterpret_cast<uint16_t *>(w.x16), (int) L_);
-@@ -39703,85 +39703,85 @@ class cuda_backend final : public backend {
+@@ -37188,85 +37188,85 @@ class cuda_backend final : public backend {
  #endif
  #if !defined(MAYA_USE_HIP) && !defined(MAYA_USE_SYCL)
                  const bool g_any_iq = (l.ffn_up_exps.type != T_MXFP4 || l.ffn_down_exps.type != T_MXFP4);
@@ -536,7 +536,7 @@ index 68137b2e..f948e155 100644
                              w.moe_uniq_eids, w.moe_exp_off, w.moe_sorted_pairs, w.moe_n_uniq,
                              w.router_wts, exp_up_bf16, w.buf_a, st);
                      }
-@@ -39797,29 +39797,29 @@ class cuda_backend final : public backend {
+@@ -37282,29 +37282,29 @@ class cuda_backend final : public backend {
                      const int grp_r = 16;
  #endif
                      if (l.ffn_up_exps.type == T_MXFP4) {
@@ -573,7 +573,7 @@ index 68137b2e..f948e155 100644
                              w.moe_uniq_eids, w.moe_exp_off, w.moe_sorted_pairs, w.moe_n_uniq,
                              w.router_wts, w.xq, w.xd, w.buf_a, false, st);
                      }
-@@ -39886,38 +39886,38 @@ class cuda_backend final : public backend {
+@@ -37377,38 +37377,38 @@ class cuda_backend final : public backend {
                  short * exp_up_bf16 = reinterpret_cast<short *>(w.exp_up);
                  if (l.ffn_up_exps.type == T_MXFP4) {
                      if (hip_cm_up_k64) {
@@ -621,7 +621,7 @@ index 68137b2e..f948e155 100644
                          d.stage_meta_d[bank], d.stage_meta_d[bank] + kOffPos, w.moe_sorted_pairs + g_tot + base_p,
                          d.stage_meta_d[bank] + kNuniqPos, w.router_wts, exp_up_bf16, w.buf_a, st);
                  }
-@@ -39925,31 +39925,31 @@ class cuda_backend final : public backend {
+@@ -37416,31 +37416,31 @@ class cuda_backend final : public backend {
                  if (!w.has_wmma) {
                      const int n_batch_p = moe_stage_off_[(size_t) (b + bc)] - base_p;
                      if (l.ffn_up_exps.type == T_MXFP4) {
@@ -661,7 +661,7 @@ index 68137b2e..f948e155 100644
                              d.stage_meta_d[bank], d.stage_meta_d[bank] + kOffPos, w.moe_sorted_pairs + g_tot + base_p,
                              d.stage_meta_d[bank] + kNuniqPos, w.router_wts, w.xq, w.xd, w.buf_a, false, st);
                      }
-@@ -39957,39 +39957,39 @@ class cuda_backend final : public backend {
+@@ -37448,39 +37448,39 @@ class cuda_backend final : public backend {
                  __half * exp_up_h = reinterpret_cast<__half *>(w.exp_up);
                  static const bool no_moe_k64 = (env_flag("MAYA_NC_NO_MOE_K64") == 1);
                  if (l.ffn_up_exps.type == T_MXFP4) {
@@ -711,7 +711,7 @@ index 68137b2e..f948e155 100644
                          d.stage_meta_d[bank], d.stage_meta_d[bank] + kOffPos, w.moe_sorted_pairs + g_tot + base_p,
                          d.stage_meta_d[bank] + kNuniqPos, w.router_wts, exp_up_h, w.buf_a, st);
                  }
-@@ -40034,12 +40034,12 @@ class cuda_backend final : public backend {
+@@ -37525,12 +37525,12 @@ class cuda_backend final : public backend {
                      nc::mxfp4_moe_cpu_batch(moe_cpu_pool_ptrs_.data(), nh, moe_cpu_scratch_,
                                              n_cpu_u, up_arr, dn_arr,
                                              moe_c_off_.data(), moe_c_toks_.data(), moe_c_wts_.data(),
@@ -726,7 +726,7 @@ index 68137b2e..f948e155 100644
                  }
              }
  #if !defined(MAYA_USE_SYCL)
-@@ -40281,7 +40281,7 @@ class cuda_backend final : public backend {
+@@ -37773,7 +37773,7 @@ class cuda_backend final : public backend {
                  moe_done = true;
                  moe_reduced = true;
              } else {
@@ -735,7 +735,7 @@ index 68137b2e..f948e155 100644
                      std::vector<std::vector<int32_t>> exp_pairs(n_exp_);
                      for (int i = 0; i < n_pairs; ++i) {
                          const int32_t eid = d.h_rids_pin[i];
-@@ -40298,15 +40298,15 @@ class cuda_backend final : public backend {
+@@ -37790,15 +37790,15 @@ class cuda_backend final : public backend {
                      const bool xmx_up_ok = (l.ffn_up_exps.type == T_MXFP4) || nc_sycl::xmx_iq_type_ok(l.ffn_up_exps.type);
                      const bool xmx_dn_ok = (l.ffn_down_exps.type == T_MXFP4) || nc_sycl::xmx_iq_type_ok(l.ffn_down_exps.type);
                      const bool xmx_dim_ok = (l.ffn_up_exps.type == T_MXFP4 && l.ffn_down_exps.type == T_MXFP4)
@@ -754,7 +754,7 @@ index 68137b2e..f948e155 100644
                      const bool use_any_xmx = use_xmx_grouped || use_xmx_moe;
                      if (use_xmx_grouped) {
                          prep_x_f16_kernel<<<(unsigned) T, 256, 0, st>>>(w.latent, (int) L_, w.x16, w.x16_scale, (int) L_);
-@@ -40464,20 +40464,20 @@ class cuda_backend final : public backend {
+@@ -37956,20 +37956,20 @@ class cuda_backend final : public backend {
                                  if (l.ffn_up_exps.type == T_MXFP4) {
                                      nc_sycl::launch_xmx_moe_up_grouped(sq, d.d_xmx_up_ptrs[bank], d.d_xmx_tiles[bank],
                                          d.d_wave_pairs[bank], w.x16, w.x16_scale, w.exp_up,
@@ -779,7 +779,7 @@ index 68137b2e..f948e155 100644
                                  }
                              }
                          } else if (use_xmx_moe) {
-@@ -40487,8 +40487,8 @@ class cuda_backend final : public backend {
+@@ -37979,8 +37979,8 @@ class cuda_backend final : public backend {
                              const float w_scale = 64.0f;
                              const float alpha_w = 1.0f / w_scale;
                              const float beta0   = 0.0f;
@@ -790,7 +790,7 @@ index 68137b2e..f948e155 100644
                              for (int u = 0; u < w_u; ++u) {
                                  const int p0 = d.h_wave_off[bank][u];
                                  const int m  = d.h_wave_off[bank][u + 1] - p0;
-@@ -40504,25 +40504,25 @@ class cuda_backend final : public backend {
+@@ -37996,25 +37996,25 @@ class cuda_backend final : public backend {
                                      w.latent, pairs_d, (int) k_, (int) L_, w.x16, w.x16_scale);
                                  if (l.ffn_up_exps.type == T_MXFP4) {
                                      dequant_mxfp4_to_f16_kernel<<<(unsigned) up_blks, 256, 0, st>>>(
@@ -825,7 +825,7 @@ index 68137b2e..f948e155 100644
                                                   w.exp_up, CUDA_R_32F, (int) L_, CUBLAS_COMPUTE_32F, CUBLAS_GEMM_DEFAULT) != CUBLAS_STATUS_SUCCESS) {
                                      throw error("cuda backend: cublasGemmEx (MoE down) failed");
                                  }
-@@ -40533,51 +40533,51 @@ class cuda_backend final : public backend {
+@@ -38025,51 +38025,51 @@ class cuda_backend final : public backend {
                          } else {
                              static const int wave_fp32_env = env_flag("MAYA_NC_SYCL_FP32_MOE");
                              if (wave_fp32_env != 0 && l.ffn_up_exps.type == T_MXFP4 && l.ffn_down_exps.type == T_MXFP4 &&
@@ -890,7 +890,7 @@ index 68137b2e..f948e155 100644
                                                                          d.d_wave_uniq[bank], d.d_wave_off[bank], d.d_wave_pairs[bank], d.d_wave_nuniq[bank],
                                                                          w.router_wts, w.xq, w.xd, w.buf_a, true, st);
                                  }
-@@ -40758,9 +40758,9 @@ class cuda_backend final : public backend {
+@@ -38250,9 +38250,9 @@ class cuda_backend final : public backend {
                              use_up_tbl = d.d_wave_up_tbl[0];
                              use_dn_tbl = d.d_wave_dn_tbl[0];
                          }
@@ -902,7 +902,7 @@ index 68137b2e..f948e155 100644
  #else
                          const dim3 up_grid_dp4a = up_grid;
  #endif
-@@ -40770,23 +40770,23 @@ class cuda_backend final : public backend {
+@@ -38262,23 +38262,23 @@ class cuda_backend final : public backend {
                              if (l.ffn_up_exps.type == T_MXFP4) {
                                  moe_up_mxfp4_dp4a_kernel<<<up_grid_dp4a, 256, 0, st>>>(
                                      l.ffn_up_exps.d, use_up_tbl, l.ffn_up_exps.expert_stride,
@@ -935,7 +935,7 @@ index 68137b2e..f948e155 100644
                              if (l.ffn_down_exps.type == T_MXFP4) {
  #if !defined(MAYA_USE_HIP) && !defined(MAYA_USE_SYCL)
                                  const dim3 dn_grid((unsigned) grid_for((int) L_, 16), k_, 1u);
-@@ -40795,12 +40795,12 @@ class cuda_backend final : public backend {
+@@ -38287,12 +38287,12 @@ class cuda_backend final : public backend {
  #endif
                                  moe_down_slot_mxfp4_dp4a_kernel<<<dn_grid, 256, 0, st>>>(
                                      l.ffn_down_exps.d, use_dn_tbl, l.ffn_down_exps.expert_stride,
@@ -950,7 +950,7 @@ index 68137b2e..f948e155 100644
                                                              w.router_wts + (size_t) t * k_, (int) k_, 1,
                                                              w.xq, w.xd, w.buf_a + (size_t) t * k_ * L_, st);
                              }
-@@ -40809,9 +40809,9 @@ class cuda_backend final : public backend {
+@@ -38301,9 +38301,9 @@ class cuda_backend final : public backend {
                              const dim3 dn_grid((unsigned) grid_for((int) L_, 4), k_, 1u);
                              moe_down_slot_mxfp4_kernel<<<dn_grid, 128, 0, st>>>(
                                  l.ffn_down_exps.d, use_dn_tbl, l.ffn_down_exps.expert_stride,
@@ -962,7 +962,7 @@ index 68137b2e..f948e155 100644
                          }
                          NCCK(cudaGetLastError());
                          NCCK(cudaStreamSynchronize(st));
-@@ -40915,7 +40915,7 @@ class cuda_backend final : public backend {
+@@ -38406,7 +38406,7 @@ class cuda_backend final : public backend {
                  NCCK(cudaEventRecord(d.ev_comp_done[b], st));
                  moe_done = true;
                  moe_reduced = true;
@@ -971,7 +971,7 @@ index 68137b2e..f948e155 100644
                  // Flat zero-malloc CSR of token-expert pairs
                  int32_t exp_cnt[512];
                  int32_t exp_off[513];
-@@ -40980,25 +40980,25 @@ class cuda_backend final : public backend {
+@@ -38471,25 +38471,25 @@ class cuda_backend final : public backend {
                          d.sdma_vram_meta_used = true;
                      }
                      if (l.ffn_up_exps.type == T_MXFP4) {
@@ -1005,10 +1005,10 @@ index 68137b2e..f948e155 100644
                                                              w.router_wts, w.xq, w.xd, w.buf_a, false, st);
                      }
 diff --git a/src/nemochonk/nc_model.cpp b/src/nemochonk/nc_model.cpp
-index d0338f85..06ba2b98 100644
+index 34be47a3..0570261a 100644
 --- a/src/nemochonk/nc_model.cpp
 +++ b/src/nemochonk/nc_model.cpp
-@@ -283,10 +283,7 @@ void read_hparams(const gguf_model_file & f, const std::string & path, hparams &
+@@ -261,10 +261,7 @@ void read_hparams(const gguf_model_file & f, const std::string & path, hparams &
      }
      uint32_t ffe = 0;
      for (uint32_t v : hp.n_ff_exp) {
@@ -1020,7 +1020,7 @@ index d0338f85..06ba2b98 100644
      }
      hp.n_ff_exp_value = ffe;
      if (!ffe) { throw error("NemoChonk model has no MoE layers"); }
-@@ -400,10 +397,11 @@ void load_sparse_and_ffn(const gguf_model_file & f, const hparams & hp, uint32_t
+@@ -375,10 +372,11 @@ void load_sparse_and_ffn(const gguf_model_file & f, const hparams & hp, uint32_t
              l.ffn_latent_down = &need_in(f, p + "ffn_latent_down.weight", {E, L});
              l.ffn_latent_up = &need_in(f, p + "ffn_latent_up.weight", {L, E});
              l.ffn_routed_norm = &need_in(f, p + "ffn_routed_norm.weight", {L});
@@ -1031,6 +1031,6 @@ index d0338f85..06ba2b98 100644
 -            l.ffn_down_shexp = &need_in(f, p + "ffn_down_shexp.weight", {F, E});
 +            l.ffn_up_shexp = &need_in(f, p + "ffn_up_shexp.weight", {E, Fs});
 +            l.ffn_down_shexp = &need_in(f, p + "ffn_down_shexp.weight", {Fs, E});
-             if (l.ffn_pre_exp_norm) { check_float_vector(*l.ffn_pre_exp_norm, "tensor"); }
+             check_float_vector(*l.ffn_pre_exp_norm, "tensor");
              check_float_vector(*l.ffn_exp_probs_b, "tensor");
              check_float_vector(*l.ffn_routed_norm, "tensor");

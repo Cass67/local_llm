@@ -1,471 +1,374 @@
 diff --git a/src/nemochonk/gpu/nc_gpu_backend.cu b/src/nemochonk/gpu/nc_gpu_backend.cu
-index f948e155..8238b928 100644
+index 1fd88849..b64d263a 100644
 --- a/src/nemochonk/gpu/nc_gpu_backend.cu
 +++ b/src/nemochonk/gpu/nc_gpu_backend.cu
-@@ -20490,7 +20490,9 @@ class cuda_backend final : public backend {
-             }
+@@ -20478,6 +20478,10 @@ struct LayerGpu {
+     bool exp_counts_d_dirty = false;
+     uint8_t * up_ram_parts[nc::kMaxNumaPools] = {};
+     uint8_t * dn_ram_parts[nc::kMaxNumaPools] = {};
++    bool                 tp_cpu_whole = false;
++    int                  tp_cpu_nh = 1;
++    uint32_t             tp_cpu_vram_n = 0;
++    std::vector<int8_t>  tp_cpu_owner;
+     int       ram_n_parts = 0;
+     uint64_t  up_part_stride = 0, dn_part_stride = 0;
+     uint32_t  n_vram = 0, n_ram = 0;
+@@ -21445,7 +21449,9 @@ class cuda_backend final : public backend {
+         const bool remote_helper_req = !opt.rhelper_name.empty();
+         mixed_plan_options mopt_sel;
+         parse_helper_env(mopt_sel.policy, mopt_sel.explicit_helper_runtime);
+-        if (tp_env == 1 && mopt_sel.policy == helper_policy::auto_mode) {
++        tp_cpu_ = (env_flag("MAYA_NC_TP_CPU") == 1);
++        const int tp_env_eff = tp_cpu_ ? 1 : tp_env;
++        if (tp_env_eff == 1 && mopt_sel.policy == helper_policy::auto_mode) {
+             mopt_sel.policy = helper_policy::off;
          }
-         // (MAYA_NC_TP_MIXED=1 keeps the experts whole, on the cards' and the helper's pointer tables: any type runs)
--        tp_mixed_ = (env_flag("MAYA_NC_TP_MIXED") == 1);
-+        // (MAYA_NC_TP_CPU=1 reuses tp_mixed_ across all discrete GPUs with host CPU-RAM overflow instead of a helper GPU)
-+        tp_cpu_   = (env_flag("MAYA_NC_TP_CPU") == 1);
-+        tp_mixed_ = (env_flag("MAYA_NC_TP_MIXED") == 1) || tp_cpu_;
-         if (env_flag("MAYA_NC_HELPER_DRAFT") == 1) {
-             if (!tp_mixed_) {
-                 std::fprintf(stderr, "nemochonk: MAYA_NC_HELPER_DRAFT ignored: it needs MAYA_NC_TP_MIXED=1 (elsewhere "
-@@ -21440,7 +21442,10 @@ class cuda_backend final : public backend {
-         mixed_model_costs    tpmx_mc;
-         mixed_plan_options   tpmx_opt;
-         tp_mixed_plan_result tpmx_plan;
--        if (tp_mixed_ && devs_.size() < 3) {
-+        if (tp_cpu_ && devs_.size() < 2) {
-+            throw error("cuda backend: MAYA_NC_TP_CPU=1 needs two or more GPUs");
-+        }
-+        if (tp_mixed_ && !tp_cpu_ && devs_.size() < 3) {
-             throw error("cuda backend: MAYA_NC_TP_MIXED=1 needs two or more lead cards and a helper GPU");
-         }
-         if (devs_.size() > 1 && opt.rhelper_name.empty()) {
-@@ -21526,12 +21531,24 @@ class cuda_backend final : public backend {
-                 // the 64 rows it started with, a 2K prompt was 36 batches, each paying the NVMe tier's misses and 92
-                 // all-reduces: 117 tok/s against the pipeline layout's 334.  The largest batch the frontend sends;
-                 // the experts take what the workspace leaves)
--                std::string why;
--                if (mopt.policy == helper_policy::off || mopt.explicit_layer_split ||
--                    !pick_mixed_roles(md_devs, mopt, mx_leads, mx_helper, why) || mx_leads.size() < 2) {
--                    throw error("cuda backend: MAYA_NC_TP_MIXED=1 needs two or more lead cards and a helper GPU"
--                                " (no MAYA_NC_HELPER=off, no explicit layer split)" +
--                                (why.empty() ? std::string() : ": " + why));
-+                if (tp_cpu_) {
-+                    mx_leads.resize(devs_.size());
-+                    for (size_t i = 0; i < devs_.size(); ++i) { mx_leads[i] = (int) i; }
-+                    mx_helper                = -1;
-+                    mixed_helper_            = false;
-+                    helper_di_               = -1;
-+                    n_lead_devs_             = (int) devs_.size();
-+                    tp_n_                    = (int) devs_.size();
-+                    mixed_decode_helper_all_ = false;
-+                    rebalance_every_         = 0;
-+                } else {
-+                    std::string why;
-+                    if (mopt.policy == helper_policy::off || mopt.explicit_layer_split ||
-+                        !pick_mixed_roles(md_devs, mopt, mx_leads, mx_helper, why) || mx_leads.size() < 2) {
-+                        throw error("cuda backend: MAYA_NC_TP_MIXED=1 needs two or more lead cards and a helper GPU"
-+                                    " (no MAYA_NC_HELPER=off, no explicit layer split)" +
-+                                    (why.empty() ? std::string() : ": " + why));
-+                    }
-                 }
-                 if (mixed_bcfg.enabled && mixed_bcfg.has_explicit_batch_max &&
-                     mixed_bcfg.explicit_batch_max >= kBatchMax && mixed_bcfg.explicit_batch_max <= mixed_bcfg.max_batch_max) {
-@@ -21541,6 +21558,7 @@ class cuda_backend final : public backend {
-                 }
-                 tpmx_mc  = apply_mixed_batch_extra_ws(mc, mixed_batch_extra_ws_bytes(mixed_bcfg, mx_bm));
-                 tpmx_opt = mopt;
-+                if (tp_cpu_) { batch_max_ = mx_bm; }
-             } else {
-                 // Pre-reserve dynamic batch_max_ workspace headroom for HIP mixed-GPU prefill
-                 // BEFORE plan_mixed_devices fills spare Lead VRAM with hot experts, using the exact
-@@ -21696,7 +21714,7 @@ class cuda_backend final : public backend {
-                                                : ((hp.n_vocab >= 32 * (uint32_t) N_dev && (hp.n_vocab % 32) == 0)
-                                                       ? 32 : 1));
-         const bool tp_dims_ok = ((!mixed_helper_ || tp_mixed_) && tp_homog && N_dev > 1 && N_dev <= kMaxTpDevs &&
--                                 opt.rhelper_name.empty() && opt.layer_counts.empty() &&
-+                                 opt.rhelper_name.empty() && (opt.layer_counts.empty() || tp_cpu_) &&
-                                  (!force_offload || tp_mixed_) &&
+         mopt_sel = effective_local_mixed_plan_options(mopt_sel, remote_helper_req);
+@@ -21963,14 +21969,14 @@ class cuda_backend final : public backend {
+         const int64_t v_align  = (hp.n_vocab >= 256 * (uint32_t) N_dev && (hp.n_vocab % 256) == 0)
+                                      ? 256
+                                      : ((hp.n_vocab >= 32 * (uint32_t) N_dev && (hp.n_vocab % 32) == 0) ? 32 : 1);
+-        const bool tp_dims_ok = (!mixed_helper_ && opt.rhelper_name.empty() && tp_homog && N_dev > 1 && N_dev <= kMaxTpDevs &&
+-                                 opt.layer_counts.empty() && !force_offload &&
++        const bool tp_dims_ok = ((!mixed_helper_ || tp_cpu_) && opt.rhelper_name.empty() && tp_homog && N_dev > 1 && N_dev <= kMaxTpDevs &&
++                                 (opt.layer_counts.empty() || tp_cpu_) && (!force_offload || tp_cpu_) &&
                                   g_align > 0 && (G_ % g_align) == 0 && (G_ / g_align) >= N_dev &&
                                   h_align > 0 && (H_ % h_align) == 0 && (H_ / h_align) >= N_dev &&
-@@ -23353,8 +23371,12 @@ class cuda_backend final : public backend {
-                         q = (*e == ',') ? e + 1 : e;
-                     }
-                 }
--                const uint64_t h_bud = devs_[(size_t) helper_di_].budget;
--                tpmx_helper_rem = h_bud > tpmx_mc.helper_ws_margin ? h_bud - tpmx_mc.helper_ws_margin : 0ull;
+                                  (Fx_ == 0 || ((Fx_ % fx_align) == 0 && (Fx_ / fx_align) >= N_dev)) &&
+                                  (Fdense_ == 0 || ((Fdense_ % fd_align) == 0 && (Fdense_ / fd_align) >= N_dev)) &&
+                                  (hp.n_vocab % (uint32_t) v_align) == 0 && (hp.n_vocab / (uint32_t) v_align) >= (uint32_t) N_dev);
+-        if (tp_env != 0 && tp_dims_ok && tp_backing_fits) {
++        if (tp_env_eff != 0 && tp_dims_ok && (tp_backing_fits || tp_cpu_)) {
+             uint64_t tp_s_gdp = 0, tp_s_sparse = 0, tp_s_dense = 0, tp_s_exp = 0, tp_s_vocab = 0;
+             uint64_t tp_replicated_bytes = 0;
+             uint32_t trunk_gdp = 0, trunk_sparse = 0;
+@@ -22305,7 +22311,7 @@ class cuda_backend final : public backend {
+                     const double s_fd = Fdense_ > 0 ? ((double) fdnv[(size_t) d] / (double) Fdense_) : 0.0;
+                     const double s_v  = (double) vnv[(size_t) d] / (double) hp.n_vocab;
+                     const uint64_t sharded_d = (uint64_t) ((double) tp_s_gdp * s_g + (double) tp_s_sparse * s_h +
+-                                                           (double) tp_s_dense * s_fd + (double) tp_s_exp * s_fx +
++                                                           (double) tp_s_dense * s_fd + (double) (tp_cpu_ ? 0ull : tp_s_exp) * s_fx +
+                                                            (double) tp_s_vocab * s_v);
+                     const uint64_t gdp_st_d = (uint64_t) trunk_gdp * (uint64_t) ((double) gdp_state_bytes * s_g);
+                     const uint64_t vw_d     = (uint64_t) ((double) vw_max_bytes * s_g);
+@@ -22438,6 +22444,14 @@ class cuda_backend final : public backend {
+             if (tp_fits) {
+                 tp_ = true;
+                 tp_n_ = N_dev;
 +                if (tp_cpu_) {
-+                    tpmx_helper_rem = 0;
-+                } else {
-+                    const uint64_t h_bud = devs_[(size_t) helper_di_].budget;
-+                    tpmx_helper_rem = h_bud > tpmx_mc.helper_ws_margin ? h_bud - tpmx_mc.helper_ws_margin : 0ull;
++                    mixed_helper_ = false;
++                    n_lead_devs_  = N_dev;
++                    if (const char * rm = std::getenv("MAYA_NC_TP_CPU_ROOM_MIB"); rm && *rm) {
++                        const int v = std::atoi(rm);
++                        if (v >= 0) { tp_cpu_room_mib_ = v; }
++                    }
 +                }
-                 tpmx_plan = plan_tp_mixed(tpmx_lead_rem, tpmx_helper_rem, tpmx_mc, tpmx_opt);
-                 if (ring_grow_max_ > 0) {
-                     // The growth room (the ring at MAX less the ring at MIN, on every card) went to experts.  The
-@@ -23384,7 +23406,7 @@ class cuda_backend final : public backend {
+                 idx0_ = idx0_try;
+                 if (!idx0_) { owners_set_ = false; mtp_own_ = false; pool_on_ = false; }
+                 if (idx0_ && !owners_set_ && !pool_on_) {
+@@ -23849,6 +23863,14 @@ class cuda_backend final : public backend {
+                             l.ffn_up_shexp = upload_row_slice(t.ffn_up_shexp, di, sh.fx0, sh.fx_n, uploaded_vram);
+                             l.ffn_down_shexp = upload_col_slice(t.ffn_down_shexp, di, sh.fx0, sh.fx_n, uploaded_vram);
+ 
++                            if (tp_cpu_ && !t.is_mtp) {
++                                // Whole-expert placement across TP GPUs + 2-socket NUMA CPU-RAM overflow follows head upload
++                                const uint64_t up_rb_w = row_bytes(t.ffn_up_exps->type, L_);
++                                const uint64_t dn_rb_w = row_bytes(t.ffn_down_exps->type, Fx_);
++                                l.tp_cpu_whole  = true;
++                                l.ffn_up_exps   = {nullptr, t.ffn_up_exps->type, L_, Fx_, up_rb_w, up_rb_w * (uint64_t) Fx_};
++                                l.ffn_down_exps = {nullptr, t.ffn_down_exps->type, Fx_, L_, dn_rb_w, dn_rb_w * (uint64_t) L_};
++                            } else {
+                             // Sharded MXFP4 experts (weighted uneven shard per device)
+                             const uint64_t up_rb = row_bytes(t.ffn_up_exps->type, L_);
+                             const uint64_t up_st_full = up_rb * (uint64_t) Fx_;
+@@ -23874,13 +23896,14 @@ class cuda_backend final : public backend {
+                             push_alloc(di, p_dn);
+                             uploaded_vram += (uint64_t) n_exp_ * dn_st_loc;
+                             l.ffn_down_exps = {p_dn, t.ffn_down_exps->type, sh.fx_n, L_, dn_rb_loc, dn_st_loc};
++                            }
+                         }
                      }
-                     dev_planned[(size_t) d] = devs_[(size_t) d].budget - tpmx_lead_rem[(size_t) d] + exp_b;
+                     const uint64_t d_di = uploaded_vram - b0_di;
+                     if (t.is_mtp) {
+                         devs_[(size_t) di].vram_drafter += d_di;
+                     } else {
+-                        const uint64_t exp_b = (t.ffn == ffn_kind::moe)
++                        const uint64_t exp_b = (t.ffn == ffn_kind::moe && !(tp_cpu_ && !t.is_mtp))
+                             ? (uint64_t) n_exp_ * (l.ffn_up_exps.expert_stride + l.ffn_down_exps.expert_stride)
+                             : 0u;
+                         devs_[(size_t) di].vram_pool += exp_b;
+@@ -23917,7 +23940,7 @@ class cuda_backend final : public backend {
+                     exp_vram_cnt += n_exp_;
                  }
--                {
-+                if (!tp_cpu_ && helper_di_ >= 0) {
-                     uint64_t exp_b = (uint64_t) tpmx_plan.mtp_helper_exp * tpmx_mc.mtp_pair_bytes;
-                     for (uint32_t il = 0; il < n_layer_; ++il) {
-                         exp_b += (uint64_t) tpmx_plan.helper_exp[il] * tpmx_mc.layer_pair_bytes[il];
-@@ -23431,10 +23453,12 @@ class cuda_backend final : public backend {
-                     n_on_cards += n;
-                     tpmx_lead_rem[(size_t) di] -= (uint64_t) n * pair_bytes;
-                 }
--                uint32_t n_helper = t.is_mtp ? tpmx_plan.mtp_helper_exp : tpmx_plan.helper_exp[il];
--                n_helper = (uint32_t) std::min<uint64_t>(std::min<uint32_t>(n_helper, n_exp_ - n_on_cards),
--                                                         tpmx_helper_rem / pair_bytes);
--                tpmx_helper_rem -= (uint64_t) n_helper * pair_bytes;
-+                uint32_t n_helper = tp_cpu_ ? 0u : (t.is_mtp ? tpmx_plan.mtp_helper_exp : tpmx_plan.helper_exp[il]);
-+                if (!tp_cpu_) {
-+                    n_helper = (uint32_t) std::min<uint64_t>(std::min<uint32_t>(n_helper, n_exp_ - n_on_cards),
-+                                                             tpmx_helper_rem / pair_bytes);
-+                    tpmx_helper_rem -= (uint64_t) n_helper * pair_bytes;
-+                }
- 
-                 const size_t prof_idx = t.is_mtp ? (size_t) n_layer_ : (size_t) il;
-                 std::vector<uint64_t> init_hits;
-@@ -23444,7 +23468,7 @@ class cuda_backend final : public backend {
-                 const std::vector<uint32_t> order = rank_experts_by_hits(n_exp_, init_hits);
-                 const std::vector<int8_t>   owner = deal_ranked_to_leads(order, n_card);
- 
--                l.has_helper   = true;
-+                l.has_helper   = !tp_cpu_;
-                 l.n_helper_exp = n_helper;
-                 l.exp_tier.assign(n_exp_, 2);
-                 l.exp_loc.assign(n_exp_, 2);
-@@ -23535,6 +23559,7 @@ class cuda_backend final : public backend {
-                 if (!t.is_mtp) { exp_vram_cnt += n_on_cards; }
- 
-                 // 2) the helper's pool: the next n_helper experts, read where the file is mapped or uploaded
-+                if (!tp_cpu_ && helper_di_ >= 0) {
-                 cudaSetDevice(devs_[(size_t) helper_di_].runtime);
-                 {
-                     uint8_t * h_up_dir = devs_[(size_t) helper_di_].uma_direct
-@@ -23589,16 +23614,147 @@ class cuda_backend final : public backend {
-                     allocs_.emplace_back(helper_di_, reinterpret_cast<uint8_t *>(const_cast<const uint8_t **>(l.helper_dn_table_d)));
-                     uploaded_vram += 2u * tbytes;
-                 }
-+                }
- 
-                 // 3) the rest: the RAM tier, then the NVMe ring - the helper's when it sits on unified memory
-                 //    (helper_overflow_), else the first card's, through its table
-                 cudaSetDevice(devs_[0].runtime);
-                 const uint32_t n_rem = n_exp_ - n_on_cards - n_helper;
--                l.ovf_helper   = helper_overflow_ && devs_[(size_t) helper_di_].integrated && n_rem > 0;
-+                l.ovf_helper   = !tp_cpu_ && helper_overflow_ && helper_di_ >= 0 && devs_[(size_t) helper_di_].integrated && n_rem > 0;
-                 l.n_lead_tbl   = n_card[0] + (l.ovf_helper ? 0u : n_rem);
-                 l.n_helper_tbl = n_helper + (l.ovf_helper ? n_rem : 0u);
-                 uint32_t n_ram_here = 0;
--                if (n_rem > 0) {
-+                if (tp_cpu_ && n_rem > 0) {
-+                    if (moe_cpu_pools_.empty()) {
-+                        auto node_cpus = nc::numa_physical_cpus();
-+                        int nh = (int) node_cpus.size();
-+                        if (nh > nc::kMaxNumaPools) { nh = 1; }
-+                        const int phys_cores = nc::physical_core_count();
-+                        const int logical_cpus = (int) std::thread::hardware_concurrency();
-+                        int default_nt = phys_cores;
-+                        if (nh == 1 && phys_cores > 8 && logical_cpus >= phys_cores * 2) {
-+                            default_nt = std::min(logical_cpus - 2, phys_cores + std::max(1, phys_cores / 2));
-+                        }
-+                        const int req_nt = opt.n_threads > 0 ? opt.n_threads : default_nt;
-+                        if (nh > 1 && ((Fx_ % ((uint64_t) nh * 256u)) != 0 ||
-+                                       (L_ % ((uint64_t) nh * 32u)) != 0 || req_nt < nh)) {
-+                            nh = 1;
-+                        }
-+                        int cpu_spin_us = 2000;
-+                        if (const char * sp_env = std::getenv("MAYA_NC_CPU_SPIN_US")) {
-+                            const int sv = std::atoi(sp_env);
-+                            if (sv >= 0 && sv <= 50000) { cpu_spin_us = sv; }
-+                        }
-+                        if (nh == 1) {
-+                            std::vector<int> all_cpus;
-+                            for (auto & v : node_cpus) { all_cpus.insert(all_cpus.end(), v.begin(), v.end()); }
-+                            const int nt = std::max(1, req_nt);
-+                            const std::vector<int> pin_cpus = (nt <= (int) all_cpus.size()) ? all_cpus : std::vector<int>{};
-+                            moe_cpu_pools_.emplace_back(new nc::thread_pool(nt, pin_cpus, cpu_spin_us, /*caller_helps=*/true));
-+                            moe_cpu_pool_ptrs_.push_back(moe_cpu_pools_.back().get());
-+                            moe_numa_n_ = 1;
-+                            moe_cpu_threads_ = nt;
-+                        } else {
-+                            moe_numa_n_ = nh;
-+                            moe_cpu_threads_ = 0;
-+                            int rem_nt = std::max(nh, req_nt);
-+                            for (int X = 0; X < nh; ++X) {
-+                                const int nodes_left = nh - X;
-+                                const int share = (opt.n_threads > 0)
-+                                    ? std::max(1, (rem_nt + nodes_left - 1) / nodes_left)
-+                                    : std::max(1, (int) node_cpus[(size_t) X].size());
-+                                rem_nt = std::max(0, rem_nt - share);
-+                                moe_cpu_pools_.emplace_back(
-+                                    new nc::thread_pool(share, node_cpus[(size_t) X], cpu_spin_us, /*caller_helps=*/(X == 0)));
-+                                moe_cpu_pool_ptrs_.push_back(moe_cpu_pools_.back().get());
-+                                moe_cpu_threads_ += share;
-+                            }
-+                        }
-+                        cpu_moe_ = true;
-+                    }
-+                    const int l_nh = (moe_numa_n_ > 1 &&
-+                                      (l.ffn_width % ((uint64_t) moe_numa_n_ * 256u)) == 0 &&
-+                                      (L_ % ((uint64_t) moe_numa_n_ * 32u)) == 0)
-+                                         ? moe_numa_n_
-+                                         : 1;
-+                    const uint64_t up_ps = l.up_stride / (uint64_t) l_nh;
-+                    const uint64_t dn_ps = l.dn_stride / (uint64_t) l_nh;
-+                    const size_t ub_part = (((size_t) n_rem * (size_t) up_ps) + 63u) & ~(size_t) 63u;
-+                    const size_t db_part = (((size_t) n_rem * (size_t) dn_ps) + 63u) & ~(size_t) 63u;
-+                    for (int X = 0; X < l_nh; ++X) {
-+                        uint8_t * up_p = static_cast<uint8_t *>(std::aligned_alloc(64, ub_part));
-+                        uint8_t * dn_p = static_cast<uint8_t *>(std::aligned_alloc(64, db_part));
-+                        if (!up_p || !dn_p) {
-+                            throw error("cuda backend: MAYA_NC_TP_CPU=1: out of host RAM for CPU overflow experts");
-+                        }
-+#ifdef __linux__
-+                        (void) madvise(up_p, ub_part, MADV_HUGEPAGE);
-+                        (void) madvise(dn_p, db_part, MADV_HUGEPAGE);
-+#endif
-+                        l.up_ram_parts[X] = up_p;
-+                        l.dn_ram_parts[X] = dn_p;
-+                        host_plain_allocs_.push_back(up_p);
-+                        host_plain_allocs_.push_back(dn_p);
-+                    }
-+                    std::function<void(int64_t, int64_t)> copy_fns[nc::kMaxNumaPools];
-+                    for (int X = 0; X < l_nh; ++X) {
-+                        copy_fns[X] = [&, X](int64_t j0, int64_t j1) {
-+                            for (int64_t j = j0; j < j1; ++j) {
-+                                const uint32_t e = order[n_on_cards + n_helper + (uint32_t) j];
-+                                std::memcpy(l.up_ram_parts[X] + (size_t) j * (size_t) up_ps,
-+                                            l.h_up_src + (size_t) e * l.up_stride + (size_t) X * (size_t) up_ps,
-+                                            (size_t) up_ps);
-+                                std::memcpy(l.dn_ram_parts[X] + (size_t) j * (size_t) dn_ps,
-+                                            l.h_dn_src + (size_t) e * l.dn_stride + (size_t) X * (size_t) dn_ps,
-+                                            (size_t) dn_ps);
-+                            }
-+                        };
-+                    }
-+                    if (l_nh == 1) {
-+                        moe_cpu_pools_[0]->parallel_for((int64_t) n_rem, copy_fns[0], 1);
-+                    } else {
-+                        for (int X = 1; X < l_nh; ++X) { moe_cpu_pools_[(size_t) X]->start((int64_t) n_rem, copy_fns[X], 1); }
-+                        moe_cpu_pools_[0]->start((int64_t) n_rem, copy_fns[0], 1);
-+                        moe_cpu_pools_[0]->help();
-+                        moe_cpu_pools_[0]->wait();
-+                        for (int X = 1; X < l_nh; ++X) { moe_cpu_pools_[(size_t) X]->wait(); }
-+                    }
-+                    l.ram_n_parts    = l_nh;
-+                    l.up_part_stride = up_ps;
-+                    l.dn_part_stride = dn_ps;
-+#if defined(MAYA_USE_HIP)
-+                    if (tp_cpu_ram_registered_) {
-+                        const unsigned int reg_flags = cudaHostRegisterPortable | cudaHostRegisterReadOnly;
-+                        for (int X = 0; X < l_nh && tp_cpu_ram_registered_; ++X) {
-+                            if (cudaHostRegister(l.up_ram_parts[X], ub_part, reg_flags) == cudaSuccess) {
-+                                host_reg_ptrs_.push_back(l.up_ram_parts[X]);
-+                            } else {
-+                                (void) cudaGetLastError();
-+                                tp_cpu_ram_registered_ = false;
-+                            }
-+                            if (tp_cpu_ram_registered_ && cudaHostRegister(l.dn_ram_parts[X], db_part, reg_flags) == cudaSuccess) {
-+                                host_reg_ptrs_.push_back(l.dn_ram_parts[X]);
-+                            } else {
-+                                (void) cudaGetLastError();
-+                                tp_cpu_ram_registered_ = false;
-+                            }
-+                        }
-+                    }
-+#endif
-+                    l.ram_slot_of.assign(n_exp_, -1);
-+                    for (uint32_t j = 0; j < n_rem; ++j) {
-+                        const uint32_t e = order[n_on_cards + n_helper + j];
-+                        l.ram_slot_of[e] = (int32_t) j;
-+                        l.exp_tier[e] = 1;
-+                        l.exp_loc[e]  = 2;
-+                        l.exp_lead[e] = (int8_t) -1;
-+                    }
-+                    const size_t total_ram_b = (size_t) l_nh * (ub_part + db_part);
-+                    ram_bytes_pinned += total_ram_b;
-+                    tpmx_ram_rem      = tpmx_ram_rem > total_ram_b ? (tpmx_ram_rem - total_ram_b) : 0ull;
-+                    n_ram_here        = n_rem;
-+                    if (!t.is_mtp) { exp_ram_cnt += n_rem; }
-+                } else if (n_rem > 0) {
-                     const uint32_t n_ram = (uint32_t) std::min<uint64_t>(n_rem, tpmx_ram_rem / pair_bytes);
-                     if (n_ram > 0) {
-                         uint8_t * up_ram_h = nullptr, * dn_ram_h = nullptr;
-@@ -23650,7 +23806,8 @@ class cuda_backend final : public backend {
-                     ssd_bytes_total += (uint64_t) ssd_here * pair_bytes;
-                     if (!t.is_mtp) { exp_ssd_cnt += ssd_here; }
-                 }
--                l.has_lead_experts = (n_card[0] > 0 || (!l.ovf_helper && (n_ram_here > 0 || ssd_here > 0)));
-+                l.has_lead_experts = tp_cpu_ ? (n_card[0] > 0) : (n_card[0] > 0 || (!l.ovf_helper && (n_ram_here > 0 || ssd_here > 0)));
-+                if (tp_cpu_) { l.n_lead_tbl = n_card[0]; }
-                 const size_t tbytes = (size_t) n_exp_ * sizeof(const uint8_t *);
-                 if (l.ovf_helper && n_ram_here > 0) {   // (the helper's tables went up before the RAM tier)
-                     cudaSetDevice(devs_[(size_t) helper_di_].runtime);
-@@ -23911,13 +24068,65 @@ class cuda_backend final : public backend {
-                 for (int di = 0; di < tp_n_; ++di) {
-                     per_card += (di ? " + " : "") + std::to_string((long long) tpmx_dev_slots_[(size_t) di]);
-                 }
--                std::fprintf(stderr,
--                             "maya-nemochonk: tp-mixed: %d lead cards tensor-parallel + helper GPU%d; whole experts "
--                             "(trunk + MTP): cards %s, helper %lld; trunk: %llu lead / %llu helper / %llu RAM / %llu "
--                             "NVMe\n",
--                             tp_n_, helper_di_, per_card.c_str(), (long long) tpmx_dev_slots_[(size_t) helper_di_],
--                             (unsigned long long) exp_vram_cnt, (unsigned long long) exp_helper_cnt,
--                             (unsigned long long) exp_ram_cnt, (unsigned long long) exp_ssd_cnt);
-+                if (tp_cpu_) {
-+                    std::fprintf(stderr,
-+                                 "maya-nemochonk: tp-cpu: %d GPUs tensor-parallel; whole experts (trunk + MTP): "
-+                                 "cards %s; trunk: %llu VRAM / %llu RAM (CPU %dT/%dN) / %llu NVMe\n",
-+                                 tp_n_, per_card.c_str(),
-+                                 (unsigned long long) exp_vram_cnt,
-+                                 (unsigned long long) exp_ram_cnt, moe_cpu_threads_, moe_numa_n_,
-+                                 (unsigned long long) exp_ssd_cnt);
-+                    if (h_moe_lat_ == nullptr) {
-+                        cudaSetDevice(devs_[0].runtime);
-+                        const size_t bm = (size_t) std::max(batch_max_, 1);
-+                        const size_t pk = bm * (size_t) std::max<uint32_t>(1, k_);
-+                        const size_t lbytes = bm * (size_t) std::max<int64_t>(L_, 1) * sizeof(float);
-+                        NCCK(cudaHostAlloc(&h_moe_lat_, lbytes, cudaHostAllocDefault));
-+                        NCCK(cudaHostAlloc(&h_moe_routed_, lbytes, cudaHostAllocDefault));
-+                        NCCK(cudaHostAlloc(&tp_cpu_routed_buf_[1], lbytes, cudaHostAllocDefault));
-+                        tp_cpu_routed_buf_[0] = h_moe_routed_;
-+                        NCCK(cudaHostAlloc(&h_moe_ids_, pk * sizeof(int32_t), cudaHostAllocDefault));
-+                        NCCK(cudaHostAlloc(&h_moe_wts_, pk * sizeof(float), cudaHostAllocDefault));
-+                        host_pinned_allocs_.push_back(h_moe_lat_);
-+                        host_pinned_allocs_.push_back(h_moe_routed_);
-+                        host_pinned_allocs_.push_back(tp_cpu_routed_buf_[1]);
-+                        host_pinned_allocs_.push_back(h_moe_ids_);
-+                        host_pinned_allocs_.push_back(h_moe_wts_);
-+                        NCCK(cudaEventCreateWithFlags(&tp_cpu_ev_route_, cudaEventDisableTiming));
-+                        for (int s = 0; s < 2; ++s) {
-+                            tp_cpu_ev_h2d_pending_[s] = 0;
-+                            for (int di = 0; di < tp_n_; ++di) {
-+                                cudaSetDevice(devs_[(size_t) di].runtime);
-+                                NCCK(cudaEventCreateWithFlags(&tp_cpu_ev_h2d_[s][di], cudaEventDisableTiming));
-+                            }
-+                        }
-+                        cudaSetDevice(devs_[0].runtime);
-+                        moe_c_off_.resize(pk + 1u);
-+                        moe_c_toks_.resize(pk);
-+                        moe_c_wts_.resize(pk);
-+                        const int n_p = std::max(1, moe_numa_n_);
-+                        for (int X = 0; X < n_p; ++X) {
-+                            moe_c_up_ptrs_[X].resize(pk);
-+                            moe_c_dn_ptrs_[X].resize(pk);
-+                        }
-+                        tp_cpu_slot_of_.assign(n_exp_, -1);
-+                        tp_cpu_uniq_e_.reserve(n_exp_);
-+                        tp_cpu_cnt_.reserve(n_exp_);
-+                        tp_cpu_cur_.reserve(n_exp_);
-+                        tp_cpu_stop_ = false;
-+                        tp_cpu_busy_ = false;
-+                        tp_cpu_err_  = nullptr;
-+                        tp_cpu_worker_ = std::thread([this]() { tp_cpu_worker_fn(); });
-+                    }
-+                } else {
-+                    std::fprintf(stderr,
-+                                 "maya-nemochonk: tp-mixed: %d lead cards tensor-parallel + helper GPU%d; whole experts "
-+                                 "(trunk + MTP): cards %s, helper %lld; trunk: %llu lead / %llu helper / %llu RAM / %llu "
-+                                 "NVMe\n",
-+                                 tp_n_, helper_di_, per_card.c_str(), (long long) tpmx_dev_slots_[(size_t) helper_di_],
-+                                 (unsigned long long) exp_vram_cnt, (unsigned long long) exp_helper_cnt,
-+                                 (unsigned long long) exp_ram_cnt, (unsigned long long) exp_ssd_cnt);
-+                }
+                 total_model_bytes += layer_bytes[il];
+-                if (up_threads) {
++                if (up_threads && !tp_cpu_) {
+                     tp_jobs.push_back({&t, il, g_idx, s_idx, &layers_tp_[il], plan_tp_layer(t, il, layers_tp_[il])});
+                 } else {
+                     upload_tp_layer(t, il, g_idx, s_idx, layers_tp_[il]);
+@@ -23925,13 +23948,13 @@ class cuda_backend final : public backend {
              }
-             if (token_embd_mapped_d_ != nullptr) {
-                 token_embd_.d             = token_embd_mapped_d_;
-@@ -27257,6 +27466,97 @@ class cuda_backend final : public backend {
-                     }
+             if (mtp_) {
+                 total_model_bytes += mtp_mand_bytes + mtp_exp_bytes;
+-                if (up_threads) {
++                if (up_threads && !tp_cpu_) {
+                     tp_jobs.push_back({&m.layers[n_layer_], n_layer_, -1, -1, &mtp_tp_, plan_tp_layer(m.layers[n_layer_], n_layer_, mtp_tp_)});
+                 } else {
+                     upload_tp_layer(m.layers[n_layer_], n_layer_, -1, -1, mtp_tp_);
                  }
              }
-+#endif
-+        } else if (tp_cpu_) {
-+#if defined(MAYA_USE_HIP)
-+            if (const char * sp = std::getenv("MAYA_NC_TP_CPU_STAGE_PCT")) {
-+                tp_cpu_stage_pct_ = std::max(0, std::min(100, std::atoi(sp)));
-+            }
-+            if (const char * mt = std::getenv("MAYA_NC_TP_CPU_STAGE_MIN_T")) {
-+                tp_cpu_stage_min_t_ = std::max(64, std::min(1024, std::atoi(mt)));
-+            }
-+            if (tp_cpu_stage_pct_ > 0 && !tp_cpu_ram_registered_) {
-+                std::fprintf(stderr,
-+                             "maya-nemochonk: tp-cpu: cudaHostRegister failed; zero-copy prefill staging disabled\n");
-+            }
-+            if (tp_cpu_stage_pct_ > 0 && tp_cpu_ram_registered_ && batch_max_ >= 128 &&
-+                (L_ % 256) == 0 && (Fx_ % 256) == 0 && !moe_cpu_pools_.empty()) {
-+                uint64_t up_st = 0, dn_st = 0;
+-            if (up_threads) {
++            if (up_threads && !tp_cpu_) {
+                 std::vector<uint64_t>           up_dev((size_t) tp_n_, 0);
+                 std::vector<std::exception_ptr> up_err((size_t) tp_n_);
+                 std::vector<std::thread>        up_th;
+@@ -24014,6 +24037,233 @@ class cuda_backend final : public backend {
+                     mtp_output_shared_ = false;
+                 }
+             }
++            if (tp_cpu_) {
++                std::vector<uint32_t> moe_ils;
 +                for (uint32_t il = 0; il < n_layer_; ++il) {
-+                    if (layers_tp_[il][0].ffn != ffn_kind::moe) { continue; }
-+                    up_st = std::max<uint64_t>(up_st, layers_tp_[il][0].up_stride);
-+                    dn_st = std::max<uint64_t>(dn_st, layers_tp_[il][0].dn_stride);
++                    if (m.layers[il].ffn == ffn_kind::moe) { moe_ils.push_back(il); }
 +                }
-+                if (mtp_ && mtp_tp_[0].ffn == ffn_kind::moe) {
-+                    up_st = std::max<uint64_t>(up_st, mtp_tp_[0].up_stride);
-+                    dn_st = std::max<uint64_t>(dn_st, mtp_tp_[0].dn_stride);
++                const uint64_t reserve_extra = (uint64_t) tp_cpu_room_mib_ << 20;
++                std::vector<uint64_t> free_d((size_t) tp_n_, 0);
++                for (int di = 0; di < tp_n_; ++di) {
++                    size_t fr = 0, tot = 0;
++                    cudaSetDevice(devs_[(size_t) di].runtime);
++                    cudaMemGetInfo(&fr, &tot);
++                    free_d[(size_t) di] = ((uint64_t) fr > reserve_extra) ? ((uint64_t) fr - reserve_extra) : 0ull;
 +                }
-+                const uint64_t bank_up_b  = (uint64_t) kTpStageBatch * up_st;
-+                const uint64_t bank_dn_b  = (uint64_t) kTpStageBatch * dn_st;
-+                const uint64_t bank_tot_b = bank_up_b + bank_dn_b;
-+                const size_t   pair_bytes = (size_t) batch_max_ * (size_t) std::max<uint32_t>(1, k_) * sizeof(int32_t);
-+                bool all_ok = (bank_tot_b > 0);
-+                for (int di = 0; di < tp_n_ && all_ok; ++di) {
-+                    DevCtx & d = devs_[(size_t) di];
-+                    if (!d.ws.has_wmma || !d.ws.x16 || !d.ws.exp_up || !d.ws.moe_sorted_pairs || !d.copy_h2d_stream) {
-+                        all_ok = false;
-+                        break;
++                auto ensure_tp_cpu_pools = [&]() {
++                    if (!moe_cpu_pools_.empty()) { return; }
++                    auto node_cpus = nc::numa_physical_cpus();
++                    int nh = (int) node_cpus.size();
++                    if (nh > nc::kMaxNumaPools) { nh = 1; }
++                    const int phys_cores = nc::physical_core_count();
++                    const int default_nt = phys_cores > 0 ? phys_cores : 8;
++                    const int req_nt = opt.n_threads > 0 ? opt.n_threads : default_nt;
++                    if (nh > 1 && ((Fx_ % ((uint64_t) nh * 256u)) != 0 || (L_ % ((uint64_t) nh * 32u)) != 0 || req_nt < nh)) {
++                        nh = 1;
 +                    }
-+                    cudaSetDevice(d.runtime);
-+                    size_t f = 0, t = 0;
-+                    if (cudaMemGetInfo(&f, &t) != cudaSuccess ||
-+                        f < (uint64_t) kTpStageBanks * bank_tot_b + (96ull << 20)) {
-+                        std::fprintf(stderr,
-+                                     "maya-nemochonk: tp-cpu: GPU%d free %.0f MiB < need %.0f MiB for prefill staging; disabled\n",
-+                                     di, (double) f / (1024.0 * 1024.0),
-+                                     (double) ((uint64_t) kTpStageBanks * bank_tot_b + (96ull << 20)) / (1024.0 * 1024.0));
-+                        all_ok = false;
-+                        break;
++                    int cpu_spin_us = 2000;
++                    if (const char * sp_env = std::getenv("MAYA_NC_CPU_SPIN_US")) {
++                        const int sv = std::atoi(sp_env);
++                        if (sv >= 0 && sv <= 50000) { cpu_spin_us = sv; }
 +                    }
-+                    for (int b = 0; b < kTpStageBanks; ++b) {
-+                        if (cudaMalloc(&d.stage_up_d[b], (size_t) bank_up_b) != cudaSuccess ||
-+                            cudaMalloc(&d.stage_dn_d[b], (size_t) bank_dn_b) != cudaSuccess ||
-+                            cudaMalloc(&d.stage_meta_d[b], 32u * sizeof(int32_t)) != cudaSuccess) {
-+                            (void) cudaGetLastError();
-+                            all_ok = false;
-+                            break;
++                    if (nh == 1) {
++                        std::vector<int> all_cpus;
++                        for (auto & v : node_cpus) { all_cpus.insert(all_cpus.end(), v.begin(), v.end()); }
++                        const int nt = std::max(1, req_nt);
++                        const std::vector<int> pin_cpus = (nt <= (int) all_cpus.size()) ? all_cpus : std::vector<int>{};
++                        moe_cpu_pools_.emplace_back(new nc::thread_pool(nt, pin_cpus, cpu_spin_us, /*caller_helps=*/true));
++                        moe_cpu_pool_ptrs_.push_back(moe_cpu_pools_.back().get());
++                        moe_numa_n_ = 1;
++                        moe_cpu_threads_ = nt;
++                    } else {
++                        moe_numa_n_ = nh;
++                        moe_cpu_threads_ = 0;
++                        int rem_nt = std::max(nh, req_nt);
++                        for (int X = 0; X < nh; ++X) {
++                            const int nodes_left = nh - X;
++                            const int share = (opt.n_threads > 0)
++                                ? std::max(1, (rem_nt + nodes_left - 1) / nodes_left)
++                                : std::max(1, (int) node_cpus[(size_t) X].size());
++                            rem_nt = std::max(0, rem_nt - share);
++                            moe_cpu_pools_.emplace_back(
++                                new nc::thread_pool(share, node_cpus[(size_t) X], cpu_spin_us, /*caller_helps=*/(X == 0)));
++                            moe_cpu_pool_ptrs_.push_back(moe_cpu_pools_.back().get());
++                            moe_cpu_threads_ += share;
 +                        }
-+                        allocs_.emplace_back(di, d.stage_up_d[b]);
-+                        allocs_.emplace_back(di, d.stage_dn_d[b]);
-+                        allocs_.emplace_back(di, reinterpret_cast<uint8_t *>(d.stage_meta_d[b]));
-+                        NCCK(cudaEventCreateWithFlags(&d.ev_stage_h2d[b], cudaEventDisableTiming));
-+                        NCCK(cudaEventCreateWithFlags(&d.ev_stage_done[b], cudaEventDisableTiming));
-+                        if (cudaHostAlloc(&tp_cpu_stage_meta_[di][b], 32u * sizeof(int32_t), cudaHostAllocDefault) != cudaSuccess) {
-+                            (void) cudaGetLastError();
-+                            all_ok = false;
-+                            break;
++                    }
++                };
++                ensure_tp_cpu_pools();
++                auto alloc_aligned64 = [](size_t bytes) -> uint8_t * {
++                    void * ptr = nullptr;
++                    const size_t sz = bytes ? bytes : 64u;
++#ifdef _WIN32
++                    ptr = _aligned_malloc(sz, 64u);
++#else
++                    if (posix_memalign(&ptr, 4096u, sz) != 0) { ptr = nullptr; }
++#if defined(__linux__) && defined(MADV_HUGEPAGE)
++                    if (ptr && sz >= (2ull << 20)) { (void) madvise(ptr, sz, MADV_HUGEPAGE); }
++#endif
++#endif
++                    return reinterpret_cast<uint8_t *>(ptr);
++                };
++                const uint32_t n_ml = (uint32_t) moe_ils.size();
++                std::vector<std::vector<uint32_t>> per_layer_cap(n_ml, std::vector<uint32_t>((size_t) tp_n_, 0));
++                std::vector<uint64_t> free_rem = free_d;
++                for (uint32_t mi = 0; mi < n_ml; ++mi) {
++                    const uint32_t il = moe_ils[mi];
++                    const uint64_t pair_b = layers_tp_[il][0].ffn_up_exps.expert_stride +
++                                            layers_tp_[il][0].ffn_down_exps.expert_stride;
++                    const uint32_t layers_left = n_ml - mi;
++                    uint32_t placed = 0;
++                    for (int di = 0; di < tp_n_; ++di) {
++                        const uint64_t slice_b = free_rem[(size_t) di] / layers_left;
++                        uint32_t cap = (uint32_t) std::min<uint64_t>(slice_b / std::max<uint64_t>(1, pair_b),
++                                                                       n_exp_ > placed ? (n_exp_ - placed) : 0u);
++                        per_layer_cap[mi][(size_t) di] = cap;
++                        free_rem[(size_t) di] -= (uint64_t) cap * pair_b;
++                        placed += cap;
++                    }
++                }
++                const bool allow_drop = host_regs_.regions.empty();
++                for (uint32_t mi = 0; mi < n_ml; ++mi) {
++                    const uint32_t il = moe_ils[mi];
++                    const layer_tensors & t = m.layers[il];
++                    LayerGpu & l0 = layers_tp_[il][0];
++                    const uint64_t up_st = l0.ffn_up_exps.expert_stride;
++                    const uint64_t dn_st = l0.ffn_down_exps.expert_stride;
++                    l0.up_stride = up_st;
++                    l0.dn_stride = dn_st;
++                    l0.tp_cpu_owner.assign(n_exp_, -1);
++                    l0.ram_slot_of.assign(n_exp_, -1);
++                    std::vector<uint32_t> ord(n_exp_);
++                    for (uint32_t e = 0; e < n_exp_; ++e) { ord[e] = e; }
++                    uint32_t cursor = 0;
++                    const size_t tbytes = (size_t) n_exp_ * sizeof(const uint8_t *);
++                    for (int di = 0; di < tp_n_; ++di) {
++                        LayerGpu & ld = layers_tp_[il][(size_t) di];
++                        ld.tp_cpu_whole = true;
++                        ld.up_ptrs_h.assign(n_exp_, nullptr);
++                        ld.dn_ptrs_h.assign(n_exp_, nullptr);
++                        const uint32_t cap = per_layer_cap[mi][(size_t) di];
++                        if (cap > 0) {
++                            cudaSetDevice(devs_[(size_t) di].runtime);
++                            uint8_t * p_up = nullptr, * p_dn = nullptr;
++                            NCCK(cudaMalloc(&p_up, (size_t) cap * (size_t) up_st));
++                            NCCK(cudaMalloc(&p_dn, (size_t) cap * (size_t) dn_st));
++                            push_alloc(di, p_up);
++                            push_alloc(di, p_dn);
++                            for (uint32_t j = 0; j < cap; ++j) {
++                                const uint32_t e = ord[cursor++];
++                                NCCK(cudaMemcpy(p_up + (size_t) j * (size_t) up_st,
++                                                t.ffn_up_exps->data + (size_t) e * (size_t) up_st,
++                                                (size_t) up_st, cudaMemcpyHostToDevice));
++                                NCCK(cudaMemcpy(p_dn + (size_t) j * (size_t) dn_st,
++                                                t.ffn_down_exps->data + (size_t) e * (size_t) dn_st,
++                                                (size_t) dn_st, cudaMemcpyHostToDevice));
++                                ld.up_ptrs_h[e] = p_up + (size_t) j * (size_t) up_st;
++                                ld.dn_ptrs_h[e] = p_dn + (size_t) j * (size_t) dn_st;
++                                l0.tp_cpu_owner[e] = (int8_t) di;
++                            }
++                            ld.ffn_up_exps.d   = p_up;
++                            ld.ffn_down_exps.d = p_dn;
++                            ld.tp_cpu_vram_n   = cap;
++                            const uint64_t exp_b = (uint64_t) cap * (up_st + dn_st);
++                            uploaded_vram += exp_b;
++                            devs_[(size_t) di].vram_pool += exp_b;
++                            tp_cpu_vram_exps_ += cap;
 +                        }
-+                        host_pinned_allocs_.push_back(tp_cpu_stage_meta_[di][b]);
++                        cudaSetDevice(devs_[(size_t) di].runtime);
++                        NCCK(cudaMalloc(reinterpret_cast<void **>(&ld.up_table_d), tbytes));
++                        NCCK(cudaMalloc(reinterpret_cast<void **>(&ld.dn_table_d), tbytes));
++                        NCCK(cudaMemcpy(const_cast<const uint8_t **>(ld.up_table_d), ld.up_ptrs_h.data(), tbytes,
++                                        cudaMemcpyHostToDevice));
++                        NCCK(cudaMemcpy(const_cast<const uint8_t **>(ld.dn_table_d), ld.dn_ptrs_h.data(), tbytes,
++                                        cudaMemcpyHostToDevice));
++                        push_alloc(di, reinterpret_cast<uint8_t *>(const_cast<const uint8_t **>(ld.up_table_d)));
++                        push_alloc(di, reinterpret_cast<uint8_t *>(const_cast<const uint8_t **>(ld.dn_table_d)));
 +                    }
-+                    if (!all_ok) { break; }
-+                    if (cudaHostAlloc(&tp_cpu_stage_pairs_[di], pair_bytes, cudaHostAllocDefault) != cudaSuccess) {
-+                        (void) cudaGetLastError();
-+                        all_ok = false;
-+                        break;
++                    std::vector<uint32_t> rem_ord;
++                    for (uint32_t j = cursor; j < n_exp_; ++j) { rem_ord.push_back(ord[j]); }
++                    const uint32_t n_ram = (uint32_t) rem_ord.size();
++                    if (n_ram > 0) {
++                        int l_nh = moe_numa_n_;
++                        if (l_nh > 1 && ((Fx_ % ((uint64_t) l_nh * 256u)) != 0 || (L_ % ((uint64_t) l_nh * 32u)) != 0)) {
++                            l_nh = 1;
++                        }
++                        l0.tp_cpu_nh = l_nh;
++                        l0.n_ram     = n_ram;
++                        const uint64_t up_ps = up_st / (uint64_t) l_nh;
++                        const uint64_t dn_ps = dn_st / (uint64_t) l_nh;
++                        for (int X = 0; X < l_nh; ++X) {
++                            l0.up_ram_parts[X] = alloc_aligned64((size_t) n_ram * (size_t) up_ps);
++                            l0.dn_ram_parts[X] = alloc_aligned64((size_t) n_ram * (size_t) dn_ps);
++                            if (!l0.up_ram_parts[X] || !l0.dn_ram_parts[X]) {
++                                throw error("maya-nemochonk: MAYA_NC_TP_CPU=1 failed to allocate CPU-RAM expert buffer");
++                            }
++                            host_plain_allocs_.push_back(l0.up_ram_parts[X]);
++                            host_plain_allocs_.push_back(l0.dn_ram_parts[X]);
++                        }
++                        std::function<void(int64_t, int64_t)> copy_fns[nc::kMaxNumaPools];
++                        for (int X = 0; X < l_nh; ++X) {
++                            copy_fns[X] = [&, X, n_ram, up_st, dn_st, up_ps, dn_ps](int64_t j0, int64_t j1) {
++                                for (int64_t j = j0; j < j1; ++j) {
++                                    const uint32_t e = rem_ord[(size_t) j];
++                                    std::memcpy(l0.up_ram_parts[X] + (size_t) j * (size_t) up_ps,
++                                                t.ffn_up_exps->data + (size_t) e * (size_t) up_st + (size_t) X * (size_t) up_ps,
++                                                (size_t) up_ps);
++                                    std::memcpy(l0.dn_ram_parts[X] + (size_t) j * (size_t) dn_ps,
++                                                t.ffn_down_exps->data + (size_t) e * (size_t) dn_st + (size_t) X * (size_t) dn_ps,
++                                                (size_t) dn_ps);
++                                }
++                            };
++                        }
++                        if (l_nh == 1) {
++                            copy_fns[0](0, (int64_t) n_ram);
++                        } else {
++                            std::vector<std::thread> cth;
++                            for (int X = 0; X < l_nh; ++X) {
++                                cth.emplace_back([&, X]() { moe_cpu_pools_[(size_t) X]->parallel_for((int64_t) n_ram, copy_fns[X], 1); });
++                            }
++                            for (auto & th : cth) { th.join(); }
++                        }
++                        for (uint32_t j = 0; j < n_ram; ++j) { l0.ram_slot_of[rem_ord[j]] = (int32_t) j; }
++                        ram_bytes_ += (uint64_t) n_ram * (up_st + dn_st);
++                        tp_cpu_ram_exps_ += n_ram;
 +                    }
-+                    host_pinned_allocs_.push_back(tp_cpu_stage_pairs_[di]);
-+                    d.stage_banks = kTpStageBanks;
-+                    d.stage_ready = true;
-+                    tp_cpu_pf_off_[di].reserve(n_exp_ + 1u);
-+                    tp_cpu_pf_rslots_[di].reserve(n_exp_);
++                    if (allow_drop) {
++                        if (t.ffn_up_exps && t.ffn_up_exps->data) { tiers::drop_clean_pages(t.ffn_up_exps->data, t.ffn_up_exps->nbytes); }
++                        if (t.ffn_down_exps && t.ffn_down_exps->data) { tiers::drop_clean_pages(t.ffn_down_exps->data, t.ffn_down_exps->nbytes); }
++                    }
 +                }
-+                if (all_ok) {
-+                    tp_cpu_pf_owner_.assign(n_exp_, -1);
-+                    tp_cpu_pf_pos_.resize(n_exp_, 0);
-+                    tp_cpu_pf_order_.reserve(n_exp_);
-+                    tp_cpu_stage_ready_ = true;
-+                    std::fprintf(stderr,
-+                                 "maya-nemochonk: tp-cpu: 4-GPU zero-copy prefill staging ON "
-+                                 "(min_T=%d, stage_pct=%d%%, %d banks x %d experts/GPU, %.1f MiB/GPU)\n",
-+                                 tp_cpu_stage_min_t_, tp_cpu_stage_pct_, kTpStageBanks, kTpStageBatch,
-+                                 (double) ((uint64_t) kTpStageBanks * bank_tot_b) / (1024.0 * 1024.0));
-+                }
++                cudaSetDevice(devs_[0].runtime);
++                const size_t ib = (size_t) batch_max_ * (size_t) k_ * sizeof(int32_t);
++                const size_t wb = (size_t) batch_max_ * (size_t) k_ * sizeof(float);
++                const size_t lb = (size_t) batch_max_ * (size_t) L_ * sizeof(float);
++                NCCK(cudaHostAlloc(&tp_cpu_ids_h_, ib, cudaHostAllocDefault));
++                NCCK(cudaHostAlloc(&tp_cpu_wts_h_, wb, cudaHostAllocDefault));
++                NCCK(cudaHostAlloc(&tp_cpu_lat_h_, lb, cudaHostAllocDefault));
++                NCCK(cudaHostAlloc(&tp_cpu_routed_buf_[0], lb, cudaHostAllocDefault));
++                NCCK(cudaHostAlloc(&tp_cpu_routed_buf_[1], lb, cudaHostAllocDefault));
++                host_pinned_allocs_.push_back(tp_cpu_ids_h_);
++                host_pinned_allocs_.push_back(tp_cpu_wts_h_);
++                host_pinned_allocs_.push_back(tp_cpu_lat_h_);
++                host_pinned_allocs_.push_back(tp_cpu_routed_buf_[0]);
++                host_pinned_allocs_.push_back(tp_cpu_routed_buf_[1]);
++                NCCK(cudaEventCreateWithFlags(&tp_cpu_ev_route_, cudaEventDisableTiming));
++                NCCK(cudaEventCreateWithFlags(&tp_cpu_ev_h2d_[0], cudaEventDisableTiming));
++                NCCK(cudaEventCreateWithFlags(&tp_cpu_ev_h2d_[1], cudaEventDisableTiming));
++                tp_cpu_slot_of_.assign(n_exp_, -1);
++                tp_cpu_uniq_e_.reserve(n_exp_);
++                tp_cpu_cnt_.reserve(n_exp_);
++                tp_cpu_cur_.reserve(n_exp_);
++                tp_cpu_stop_ = false;
++                tp_cpu_busy_ = false;
++                tp_cpu_err_  = nullptr;
++                tp_cpu_worker_ = std::thread([this]() { tp_cpu_worker_fn(); });
++                std::fprintf(stderr, "maya-nemochonk: tp-cpu: %d GPUs TP; whole trunk experts: %llu VRAM / %llu RAM (CPU %dT/%dN, room=%d MiB)\n",
++                             tp_n_, (unsigned long long) tp_cpu_vram_exps_, (unsigned long long) tp_cpu_ram_exps_,
++                             moe_cpu_threads_, moe_numa_n_, tp_cpu_room_mib_);
 +            }
- #endif
-         }
-         h_scores_.resize((size_t) n_ctx_);
-@@ -27832,6 +28132,28 @@ class cuda_backend final : public backend {
-             cudaSetDevice(devs_[(size_t) kv.first].runtime);
-             cudaFree(kv.second);
-         }
+         } else {
+             layer_dev_.assign(n_layer_, 0);
+             if (mixed_helper_) {
+@@ -25557,7 +25807,7 @@ class cuda_backend final : public backend {
+             const int64_t gv_w  = tp_ ? d.sh.gdp_v : GdpV_;
+             const int64_t ch_w  = tp_ ? (4 * d.sh.gdp_d + 3 * d.sh.gdp_v) : (int64_t) hp.gdp_channels();
+             const int64_t h_w   = tp_ ? d.sh.h_n : H_;
+-            const int64_t fx_w  = tp_ ? d.sh.fx_n : Fx_;
++            const int64_t fx_w  = tp_ ? (tp_cpu_ ? Fx_ : d.sh.fx_n) : Fx_;
+             const int64_t fd_w  = tp_ ? d.sh.fd_n : (int64_t) Fdense_;
+             const size_t qkv_sz = (size_t) std::max<int64_t>({ch_w, h_w * D_, h_w * Vd_, 2 * E_, 1});
+             const size_t buf_sz = (size_t) std::max<int64_t>({fd_w, fx_w, (int64_t) k_ * L_, 1});
+@@ -27421,6 +27671,18 @@ class cuda_backend final : public backend {
+     }
+ 
+     ~cuda_backend() override {
 +        if (tp_cpu_worker_.joinable()) {
 +            {
 +                std::lock_guard<std::mutex> lk(tp_cpu_mu_);
@@ -474,534 +377,258 @@ index f948e155..8238b928 100644
 +            tp_cpu_cv_.notify_one();
 +            tp_cpu_worker_.join();
 +        }
-+        for (int s = 0; s < 2; ++s) {
-+            for (int di = 0; di < tp_n_ && di < kMaxTpDevs; ++di) {
-+                if (tp_cpu_ev_h2d_[s][di]) {
-+                    cudaSetDevice(devs_[(size_t) di].runtime);
-+                    cudaEventDestroy(tp_cpu_ev_h2d_[s][di]);
-+                    tp_cpu_ev_h2d_[s][di] = nullptr;
-+                }
-+            }
++        if (tp_cpu_ev_route_) { cudaEventDestroy(tp_cpu_ev_route_); tp_cpu_ev_route_ = nullptr; }
++        for (int b = 0; b < 2; ++b) {
++            if (tp_cpu_ev_h2d_[b]) { cudaEventDestroy(tp_cpu_ev_h2d_[b]); tp_cpu_ev_h2d_[b] = nullptr; }
 +        }
-+        if (tp_cpu_ev_route_) {
-+            if (!devs_.empty()) { cudaSetDevice(devs_[0].runtime); }
-+            cudaEventDestroy(tp_cpu_ev_route_);
-+            tp_cpu_ev_route_ = nullptr;
-+        }
-         for (void * hp : host_pinned_allocs_) {
-             if (hp) { cudaFreeHost(hp); }
-         }
-@@ -29156,6 +29478,35 @@ class cuda_backend final : public backend {
-     // holds and is no member: no slice, no all-reduce.  tp_ and mixed_helper_ are both set.  The first card's layer
-     // record is the block's primary (prim_layer()): the tiers, the helper's tables, the exchange slot
-     bool tp_mixed_ = false;
+         shutdown_ssd_prefetch();
+         if (mixed_helper_ && !profile_path_.empty() && counters_.expert_lookups > 0 &&
+             env_flag("MAYA_NC_PROFILE_READONLY") != 1) {
+@@ -29196,6 +29458,141 @@ class cuda_backend final : public backend {
+     LayerGpu mtp_layer_;
+     bool mtp_ = false;
+     bool tp_ = false;
 +    bool tp_cpu_ = false;
++    int  tp_cpu_room_mib_ = 2560;
++    uint64_t tp_cpu_vram_exps_ = 0;
++    uint64_t tp_cpu_ram_exps_  = 0;
++    int32_t * tp_cpu_ids_h_ = nullptr;
++    float *   tp_cpu_wts_h_ = nullptr;
++    float *   tp_cpu_lat_h_ = nullptr;
++    float *   tp_cpu_routed_buf_[2] = {};
++    int       tp_cpu_buf_idx_ = 0;
 +    cudaEvent_t tp_cpu_ev_route_ = nullptr;
-+    float * tp_cpu_routed_buf_[2] = {nullptr, nullptr};
-+    cudaEvent_t tp_cpu_ev_h2d_[2][kMaxTpDevs] = {};
-+    uint32_t tp_cpu_ev_h2d_pending_[2] = {0, 0};
-+    int tp_cpu_cur_slot_ = 0;
-+    std::vector<int32_t> tp_cpu_slot_of_, tp_cpu_uniq_e_, tp_cpu_cnt_, tp_cpu_cur_;
-+    std::thread tp_cpu_worker_;
-+    std::mutex tp_cpu_mu_;
-+    std::condition_variable tp_cpu_cv_, tp_cpu_done_cv_;
-+    bool tp_cpu_stop_ = false;
-+    bool tp_cpu_busy_ = false;
-+    const LayerGpu * tp_cpu_job_l_ = nullptr;
-+    int tp_cpu_job_T_ = 0;
-+    int tp_cpu_job_slot_ = 0;
-+    bool tp_cpu_job_has_work_ = false;
-+    bool tp_cpu_job_presorted_ = false;
-+    int tp_cpu_job_n_cpu_u_ = 0;
-+    std::exception_ptr tp_cpu_err_ = nullptr;
-+    static constexpr int kTpStageBatch = 4;
-+    static constexpr int kTpStageBanks = 2;
-+    bool tp_cpu_stage_ready_ = false;
-+    bool tp_cpu_ram_registered_ = true;
-+    int tp_cpu_stage_pct_ = 75;
-+    int tp_cpu_stage_min_t_ = 256;
-+    int32_t * tp_cpu_stage_meta_[kMaxTpDevs][kTpStageBanks] = {};
-+    int32_t * tp_cpu_stage_pairs_[kMaxTpDevs] = {};
-+    std::vector<int32_t> tp_cpu_pf_order_, tp_cpu_pf_off_[kMaxTpDevs], tp_cpu_pf_rslots_[kMaxTpDevs], tp_cpu_pf_pos_;
-+    std::vector<int8_t> tp_cpu_pf_owner_;
-     // MAYA_NC_HELPER_DRAFT=1 (with MAYA_NC_TP_MIXED=1 and a drafter): the drafter costs the cards only its block's
-     // sliced and replicated tensors and its KV - its routed experts all go to the helper's pool, ahead of the trunk's
-     // (plan_tp_mixed: the MTP block's share on the cards 0 unless MAYA_NC_MTP_EXPERTS_LEAD says otherwise), and
-@@ -43317,7 +43668,207 @@ class cuda_backend final : public backend {
-     // from the NVMe tier and sends the helper its request.  The other cards go first: the first card's host thread
-     // may wait in here (the ids' read-back, an NVMe read), and nothing of theirs waits on it - no all-reduce of this
-     // block is queued yet.  Returns the exchange slot.
-+    bool tp_cpu_use_stage(const LayerGpu & l0, int T) const {
-+#if defined(MAYA_USE_HIP)
-+        return tp_cpu_stage_ready_ && T >= tp_cpu_stage_min_t_ &&
-+               l0.ffn_up_exps.type == T_MXFP4 && l0.ffn_down_exps.type == T_MXFP4 &&
-+               (L_ % 256) == 0 && (l0.ffn_width % 256) == 0;
-+#else
-+        (void) l0; (void) T;
-+        return false;
-+#endif
-+    }
++    cudaEvent_t tp_cpu_ev_h2d_[2] = {};
++    bool        tp_cpu_ev_h2d_pending_[2] = {};
++    std::mutex              tp_cpu_mu_;
++    std::condition_variable tp_cpu_cv_;
++    std::thread             tp_cpu_worker_;
++    bool                    tp_cpu_stop_ = false;
++    bool                    tp_cpu_busy_ = false;
++    std::exception_ptr      tp_cpu_err_  = nullptr;
++    uint32_t                tp_cpu_job_il_ = 0;
++    int                     tp_cpu_job_T_  = 0;
++    int                     tp_cpu_job_buf_ = 0;
++    std::vector<int32_t>    tp_cpu_slot_of_;
++    std::vector<int32_t>    tp_cpu_uniq_e_;
++    std::vector<int32_t>    tp_cpu_cnt_;
++    std::vector<int32_t>    tp_cpu_cur_;
++    std::vector<int32_t>    tp_cpu_sorted_pairs_;
++    std::vector<int32_t>    tp_cpu_exp_off_;
 +
 +    void tp_cpu_worker_fn() {
-+        cudaSetDevice(devs_[0].runtime);
 +        for (;;) {
-+            const LayerGpu * l_ptr = nullptr;
-+            int T = 0;
-+            int rslot = 0;
-+            bool presorted = false;
-+            int presorted_n_u = 0;
++            uint32_t il = 0;
++            int T = 0, buf = 0;
 +            {
 +                std::unique_lock<std::mutex> lk(tp_cpu_mu_);
-+                tp_cpu_cv_.wait(lk, [&]() { return tp_cpu_busy_ || tp_cpu_stop_; });
-+                if (tp_cpu_stop_ && !tp_cpu_busy_) { return; }
-+                l_ptr         = tp_cpu_job_l_;
-+                T             = tp_cpu_job_T_;
-+                rslot         = tp_cpu_job_slot_;
-+                presorted     = tp_cpu_job_presorted_;
-+                presorted_n_u = tp_cpu_job_n_cpu_u_;
++                tp_cpu_cv_.wait(lk, [&]() { return tp_cpu_stop_ || tp_cpu_busy_; });
++                if (tp_cpu_stop_ && !tp_cpu_busy_) { break; }
++                il  = tp_cpu_job_il_;
++                T   = tp_cpu_job_T_;
++                buf = tp_cpu_job_buf_;
 +            }
-+            bool has_work = false;
-+            std::exception_ptr err = nullptr;
 +            try {
-+                const LayerGpu & l0 = *l_ptr;
-+                const int nh = std::max(1, std::min(l0.ram_n_parts, moe_numa_n_));
-+                int n_cpu_u = 0;
-+                if (presorted) {
-+                    n_cpu_u = presorted_n_u;
-+                } else {
-+                    while (cudaEventQuery(tp_cpu_ev_route_) == cudaErrorNotReady) {
++                cudaSetDevice(devs_[0].runtime);
++                int spin_it = 0;
++                while (cudaEventQuery(tp_cpu_ev_route_) == cudaErrorNotReady) {
++                    if (spin_it < 512) {
++                        ++spin_it;
++#if defined(__x86_64__) || defined(_M_X64)
++                        __builtin_ia32_pause();
++#endif
++                    } else {
 +                        std::this_thread::yield();
 +                    }
-+                    const cudaError_t qerr = cudaEventQuery(tp_cpu_ev_route_);
-+                    if (qerr != cudaSuccess) {
-+                        throw error(std::string("tp-cpu: route event failed: ") + cudaGetErrorString(qerr));
-+                    }
-+                    const int n_pairs = T * (int) k_;
-+                    const size_t max_u = (size_t) std::min<int>(n_pairs, (int) n_exp_);
-+                    if (moe_c_off_.size() < (size_t) n_pairs + 1u) { moe_c_off_.resize((size_t) n_pairs + 1u); }
-+                    if (moe_c_toks_.size() < (size_t) n_pairs) { moe_c_toks_.resize((size_t) n_pairs); }
-+                    if (moe_c_wts_.size() < (size_t) n_pairs) { moe_c_wts_.resize((size_t) n_pairs); }
-+                    for (int X = 0; X < nh; ++X) {
-+                        if (moe_c_up_ptrs_[X].size() < max_u) { moe_c_up_ptrs_[X].resize(max_u); }
-+                        if (moe_c_dn_ptrs_[X].size() < max_u) { moe_c_dn_ptrs_[X].resize(max_u); }
-+                    }
-+                    tp_cpu_uniq_e_.clear();
-+                    tp_cpu_cnt_.clear();
-+                    for (int p = 0; p < n_pairs; ++p) {
-+                        const int32_t e = h_moe_ids_[p];
-+                        if (e >= 0 && (uint32_t) e < n_exp_ && l0.exp_tier[(size_t) e] == 1) {
-+                            int32_t idx = tp_cpu_slot_of_[(size_t) e];
-+                            if (idx < 0) {
-+                                idx = (int32_t) tp_cpu_uniq_e_.size();
-+                                tp_cpu_slot_of_[(size_t) e] = idx;
-+                                tp_cpu_uniq_e_.push_back(e);
-+                                tp_cpu_cnt_.push_back(0);
-+                            }
-+                            ++tp_cpu_cnt_[(size_t) idx];
-+                        }
-+                    }
-+                    n_cpu_u = (int) tp_cpu_uniq_e_.size();
-+                    if (n_cpu_u > 0) {
-+                        moe_c_off_[0] = 0;
-+                        tp_cpu_cur_.resize((size_t) n_cpu_u);
-+                        for (int u = 0; u < n_cpu_u; ++u) {
-+                            const uint32_t e = (uint32_t) tp_cpu_uniq_e_[(size_t) u];
-+                            const int32_t rs = l0.ram_slot_of[e];
-+                            tp_cpu_cur_[(size_t) u] = moe_c_off_[(size_t) u];
-+                            moe_c_off_[(size_t) u + 1u] = moe_c_off_[(size_t) u] + tp_cpu_cnt_[(size_t) u];
-+                            for (int X = 0; X < nh; ++X) {
-+                                moe_c_up_ptrs_[X][(size_t) u] = l0.up_ram_parts[X] + (size_t) rs * (size_t) l0.up_part_stride;
-+                                moe_c_dn_ptrs_[X][(size_t) u] = l0.dn_ram_parts[X] + (size_t) rs * (size_t) l0.dn_part_stride;
-+                            }
-+                        }
-+                        for (int p = 0; p < n_pairs; ++p) {
-+                            const int32_t e = h_moe_ids_[p];
-+                            if (e >= 0 && (uint32_t) e < n_exp_ && l0.exp_tier[(size_t) e] == 1) {
-+                                const int32_t u = tp_cpu_slot_of_[(size_t) e];
-+                                const int32_t pos = tp_cpu_cur_[(size_t) u]++;
-+                                moe_c_toks_[(size_t) pos] = p / (int) k_;
-+                                moe_c_wts_[(size_t) pos]  = h_moe_wts_[p];
-+                            }
-+                        }
-+                        for (int u = 0; u < n_cpu_u; ++u) {
-+                            tp_cpu_slot_of_[(size_t) tp_cpu_uniq_e_[(size_t) u]] = -1;
-+                        }
-+                    }
 +                }
-+                if (n_cpu_u > 0) {
-+                    uint32_t pend = tp_cpu_ev_h2d_pending_[rslot];
-+                    for (int di = 0; di < tp_n_; ++di) {
-+                        if ((pend >> di) & 1u) {
-+                            while (cudaEventQuery(tp_cpu_ev_h2d_[rslot][di]) == cudaErrorNotReady) {
-+                                std::this_thread::yield();
-+                            }
++                const cudaError_t qerr = cudaEventQuery(tp_cpu_ev_route_);
++                if (qerr != cudaSuccess) {
++                    NCCK(qerr);
++                }
++                LayerGpu & l0 = layers_tp_[il][0];
++                const int n_pairs = T * (int) k_;
++                float * out = tp_cpu_routed_buf_[buf];
++                std::memset(out, 0, (size_t) T * (size_t) L_ * sizeof(float));
++                if (l0.n_ram > 0) {
++                    tp_cpu_uniq_e_.clear();
++                    std::fill(tp_cpu_slot_of_.begin(), tp_cpu_slot_of_.end(), -1);
++                    for (int p = 0; p < n_pairs; ++p) {
++                        const int32_t e = tp_cpu_ids_h_[p];
++                        if (e < 0 || e >= (int32_t) n_exp_ || l0.tp_cpu_owner[(size_t) e] >= 0) { continue; }
++                        if (tp_cpu_slot_of_[(size_t) e] < 0) {
++                            tp_cpu_slot_of_[(size_t) e] = (int32_t) tp_cpu_uniq_e_.size();
++                            tp_cpu_uniq_e_.push_back(e);
 +                        }
 +                    }
-+                    tp_cpu_ev_h2d_pending_[rslot] = 0;
-+                    const uint8_t * const * up_arr[nc::kMaxNumaPools];
-+                    const uint8_t * const * dn_arr[nc::kMaxNumaPools];
-+                    for (int X = 0; X < nh; ++X) {
-+                        up_arr[X] = moe_c_up_ptrs_[X].data();
-+                        dn_arr[X] = moe_c_dn_ptrs_[X].data();
++                    const int n_u = (int) tp_cpu_uniq_e_.size();
++                    if (n_u > 0) {
++                        tp_cpu_cnt_.assign((size_t) n_u, 0);
++                        for (int p = 0; p < n_pairs; ++p) {
++                            const int32_t e = tp_cpu_ids_h_[p];
++                            if (e >= 0 && e < (int32_t) n_exp_ && tp_cpu_slot_of_[(size_t) e] >= 0) {
++                                ++tp_cpu_cnt_[(size_t) tp_cpu_slot_of_[(size_t) e]];
++                            }
++                        }
++                        tp_cpu_exp_off_.resize((size_t) n_u + 1u);
++                        tp_cpu_exp_off_[0] = 0;
++                        for (int u = 0; u < n_u; ++u) { tp_cpu_exp_off_[(size_t) u + 1u] = tp_cpu_exp_off_[(size_t) u] + tp_cpu_cnt_[(size_t) u]; }
++                        const int total_sel = tp_cpu_exp_off_[(size_t) n_u];
++                        tp_cpu_cur_.assign(tp_cpu_exp_off_.begin(), tp_cpu_exp_off_.begin() + n_u);
++                        tp_cpu_sorted_pairs_.resize((size_t) total_sel);
++                        for (int p = 0; p < n_pairs; ++p) {
++                            const int32_t e = tp_cpu_ids_h_[p];
++                            if (e >= 0 && e < (int32_t) n_exp_ && tp_cpu_slot_of_[(size_t) e] >= 0) {
++                                const int u = tp_cpu_slot_of_[(size_t) e];
++                                tp_cpu_sorted_pairs_[(size_t) tp_cpu_cur_[(size_t) u]++] = p;
++                            }
++                        }
++                        const int nh = l0.tp_cpu_nh;
++                        const uint64_t up_ps = l0.up_stride / (uint64_t) nh;
++                        const uint64_t dn_ps = l0.dn_stride / (uint64_t) nh;
++                        std::vector<const uint8_t *> up_ptrs((size_t) n_u * (size_t) nh, nullptr);
++                        std::vector<const uint8_t *> dn_ptrs((size_t) n_u * (size_t) nh, nullptr);
++                        for (int u = 0; u < n_u; ++u) {
++                            const int32_t e = tp_cpu_uniq_e_[(size_t) u];
++                            const int32_t rslot = l0.ram_slot_of[(size_t) e];
++                            for (int X = 0; X < nh; ++X) {
++                                up_ptrs[(size_t) X * (size_t) n_u + (size_t) u] = l0.up_ram_parts[X] + (size_t) rslot * (size_t) up_ps;
++                                dn_ptrs[(size_t) X * (size_t) n_u + (size_t) u] = l0.dn_ram_parts[X] + (size_t) rslot * (size_t) dn_ps;
++                            }
++                        }
++                        std::vector<const uint8_t * const *> up_tbl((size_t) nh), dn_tbl((size_t) nh);
++                        for (int X = 0; X < nh; ++X) {
++                            up_tbl[(size_t) X] = up_ptrs.data() + (size_t) X * (size_t) n_u;
++                            dn_tbl[(size_t) X] = dn_ptrs.data() + (size_t) X * (size_t) n_u;
++                        }
++                        std::vector<int32_t> pair_toks((size_t) total_sel);
++                        std::vector<float>   pair_wts((size_t) total_sel);
++                        for (int idx = 0; idx < total_sel; ++idx) {
++                            const int p_i = tp_cpu_sorted_pairs_[(size_t) idx];
++                            pair_toks[(size_t) idx] = p_i / (int) k_;
++                            pair_wts[(size_t) idx]  = tp_cpu_wts_h_[p_i];
++                        }
++                        nc::mxfp4_moe_cpu_batch(moe_cpu_pool_ptrs_.data(), nh, moe_cpu_scratch_,
++                                                n_u, up_tbl.data(), dn_tbl.data(),
++                                                tp_cpu_exp_off_.data(), pair_toks.data(), pair_wts.data(),
++                                                tp_cpu_lat_h_, out, T, (int) L_, (int) Fx_);
 +                    }
-+                    nc::mxfp4_moe_cpu_batch(moe_cpu_pool_ptrs_.data(), nh, moe_cpu_scratch_,
-+                                            n_cpu_u, up_arr, dn_arr,
-+                                            moe_c_off_.data(), moe_c_toks_.data(), moe_c_wts_.data(),
-+                                            h_moe_lat_, tp_cpu_routed_buf_[rslot], T, (int) L_, (int) l0.ffn_width);
-+                    has_work = true;
 +                }
 +            } catch (...) {
-+                err = std::current_exception();
++                tp_cpu_err_ = std::current_exception();
 +            }
 +            {
 +                std::lock_guard<std::mutex> lk(tp_cpu_mu_);
-+                tp_cpu_job_has_work_ = has_work;
-+                tp_cpu_err_ = err;
 +                tp_cpu_busy_ = false;
 +            }
-+            tp_cpu_done_cv_.notify_one();
++            tp_cpu_cv_.notify_all();
 +        }
 +    }
-+
-+    void tp_cpu_kick(const LayerGpu * l0, int T) {
-+        tp_cpu_join();
-+        tp_cpu_cur_slot_ ^= 1;
-+        {
-+            std::lock_guard<std::mutex> lk(tp_cpu_mu_);
-+            tp_cpu_job_l_ = l0;
-+            tp_cpu_job_T_ = T;
-+            tp_cpu_job_slot_ = tp_cpu_cur_slot_;
-+            tp_cpu_job_presorted_ = false;
-+            tp_cpu_job_n_cpu_u_ = 0;
-+            tp_cpu_job_has_work_ = false;
-+            tp_cpu_err_ = nullptr;
-+            tp_cpu_busy_ = true;
-+        }
-+        tp_cpu_cv_.notify_one();
-+    }
-+
-+    void tp_cpu_kick_presorted(const LayerGpu * l0, int T, int n_cpu_u) {
-+        tp_cpu_join();
-+        tp_cpu_cur_slot_ ^= 1;
-+        {
-+            std::lock_guard<std::mutex> lk(tp_cpu_mu_);
-+            tp_cpu_job_l_ = l0;
-+            tp_cpu_job_T_ = T;
-+            tp_cpu_job_slot_ = tp_cpu_cur_slot_;
-+            tp_cpu_job_presorted_ = true;
-+            tp_cpu_job_n_cpu_u_ = n_cpu_u;
-+            tp_cpu_job_has_work_ = false;
-+            tp_cpu_err_ = nullptr;
-+            tp_cpu_busy_ = true;
-+        }
-+        tp_cpu_cv_.notify_one();
-+    }
-+
-+    void tp_cpu_join() {
-+        std::exception_ptr err = nullptr;
-+        {
-+            std::unique_lock<std::mutex> lk(tp_cpu_mu_);
-+            if (tp_cpu_busy_) {
-+                tp_cpu_done_cv_.wait(lk, [&]() { return !tp_cpu_busy_; });
-+            }
-+            err = tp_cpu_err_;
-+            tp_cpu_err_ = nullptr;
-+        }
-+        if (err) { std::rethrow_exception(err); }
-+    }
-+
-     int tpmx_route(std::vector<LayerGpu> & lv, int T) {
-+        if (tp_cpu_) {
-+            for (int di = tp_n_ - 1; di >= 0; --di) {
-+                DevCtx & d = devs_[(size_t) di];
-+                cudaSetDevice(d.runtime);
-+                route_moe_tp_peer(lv[(size_t) di], d.ws, T, d.stream);
-+            }
-+            DevCtx & d0 = devs_[0];
-+            cudaSetDevice(d0.runtime);
-+            const size_t n_pairs = (size_t) T * (size_t) k_;
-+            NCCK(cudaMemcpyAsync(h_moe_lat_, d0.ws.latent, (size_t) T * (size_t) L_ * sizeof(float),
-+                                 cudaMemcpyDeviceToHost, d0.stream));
-+            NCCK(cudaMemcpyAsync(h_moe_ids_, d0.ws.router_ids, n_pairs * sizeof(int32_t),
-+                                 cudaMemcpyDeviceToHost, d0.stream));
-+            NCCK(cudaMemcpyAsync(h_moe_wts_, d0.ws.router_wts, n_pairs * sizeof(float),
-+                                 cudaMemcpyDeviceToHost, d0.stream));
-+            NCCK(cudaEventRecord(tp_cpu_ev_route_, d0.stream));
-+            if (!tp_cpu_use_stage(lv[0], T)) {
-+                tp_cpu_kick(&lv[0], T);
-+            }
-+            return 0;
-+        }
-         for (int di = tp_n_ - 1; di >= 1; --di) {
-             DevCtx & d = devs_[(size_t) di];
-             cudaSetDevice(d.runtime);
-@@ -43357,7 +43908,8 @@ class cuda_backend final : public backend {
-             run_moe_shexp_slice_tp_dev(di, lv[(size_t) di], d.ws, 0, T, d.stream);
+     bool idx0_ = false;                          // TP sparse index only on GPU 0, selections broadcast
+     uint32_t *     bc_flag_[kMaxTpDevs] = {};    // per-GPU flag written by GPU 0 over P2P
+     int32_t *      bc_recv_[kMaxTpDevs] = {};    // per-GPU selections of a small (decode/verify) step
+@@ -40609,7 +41006,7 @@ class cuda_backend final : public backend {
+     }
+ 
+     void run_moe_routed_tp_dev(int di, LayerGpu & l, Workspace & w, int T, cudaStream_t st) {
+-        const int64_t fx_loc = devs_[(size_t) di].sh.fx_n;
++        const int64_t fx_loc = l.tp_cpu_whole ? Fx_ : devs_[(size_t) di].sh.fx_n;
+         bool fused_rl = false;
+         if (T <= 8 && l.ffn_gate_inp.type == T_BF16 && l.ffn_latent_down.type == T_BF16) {
+             Bf16Proj6 p{};
+@@ -40640,6 +41037,68 @@ class cuda_backend final : public backend {
+                                                      m_.hp.expert_weights_scale, w.router_ids, w.router_wts);
          }
-         tpmx_rs_sync(RS_SHEXP);
--        for (int di = tp_n_ - 1; di >= 1; --di) {
-+        const int lo_di = tp_cpu_ ? 0 : 1;
-+        for (int di = tp_n_ - 1; di >= lo_di; --di) {
-             DevCtx & d = devs_[(size_t) di];
-             LayerGpu & l = lv[(size_t) di];
-             Workspace & w = d.ws;
-@@ -43374,6 +43926,228 @@ class cuda_backend final : public backend {
-             NCCK(cudaGetLastError());
-         }
-         DevCtx & d0 = devs_[0];
-+        if (tp_cpu_) {
-+#if defined(MAYA_USE_HIP)
-+            if (tp_cpu_use_stage(lv[0], T)) {
-+                const LayerGpu & l0 = lv[0];
-+                NCCK(cudaEventSynchronize(tp_cpu_ev_route_));
-+                const int n_pairs = T * (int) k_;
-+                const int nh = std::max(1, std::min(l0.ram_n_parts, moe_numa_n_));
-+                tp_cpu_uniq_e_.clear();
-+                tp_cpu_cnt_.clear();
-+                for (int p = 0; p < n_pairs; ++p) {
-+                    const int32_t e = h_moe_ids_[p];
-+                    if (e >= 0 && (uint32_t) e < n_exp_ && l0.exp_tier[(size_t) e] == 1) {
-+                        int32_t idx = tp_cpu_slot_of_[(size_t) e];
-+                        if (idx < 0) {
-+                            idx = (int32_t) tp_cpu_uniq_e_.size();
-+                            tp_cpu_slot_of_[(size_t) e] = idx;
-+                            tp_cpu_uniq_e_.push_back(e);
-+                            tp_cpu_cnt_.push_back(0);
-+                        }
-+                        ++tp_cpu_cnt_[(size_t) idx];
-+                    }
-+                }
-+                const int n_ram_u = (int) tp_cpu_uniq_e_.size();
-+                if (n_ram_u == 0) { return false; }
-+
-+                tp_cpu_pf_order_.resize((size_t) n_ram_u);
-+                for (int i = 0; i < n_ram_u; ++i) { tp_cpu_pf_order_[(size_t) i] = i; }
-+                std::sort(tp_cpu_pf_order_.begin(), tp_cpu_pf_order_.end(), [&](int32_t a, int32_t b) {
-+                    return tp_cpu_cnt_[(size_t) a] != tp_cpu_cnt_[(size_t) b]
-+                               ? (tp_cpu_cnt_[(size_t) a] > tp_cpu_cnt_[(size_t) b])
-+                               : (a < b);
-+                });
-+
-+                int n_stage_tot = (n_ram_u * tp_cpu_stage_pct_ + 50) / 100;
-+                if (n_stage_tot < tp_n_) { n_stage_tot = 0; }
-+                int n_stage_d[kMaxTpDevs] = {};
-+                int s_tot_d[kMaxTpDevs] = {};
-+                for (int di = 0; di < tp_n_; ++di) {
-+                    tp_cpu_pf_rslots_[di].clear();
-+                    tp_cpu_pf_off_[di].clear();
-+                    tp_cpu_pf_off_[di].push_back(0);
-+                }
-+                const size_t max_u = (size_t) std::min<int>(n_pairs, (int) n_exp_);
-+                if (moe_c_off_.size() < (size_t) n_pairs + 1u) { moe_c_off_.resize((size_t) n_pairs + 1u); }
-+                if (moe_c_toks_.size() < (size_t) n_pairs) { moe_c_toks_.resize((size_t) n_pairs); }
-+                if (moe_c_wts_.size() < (size_t) n_pairs) { moe_c_wts_.resize((size_t) n_pairs); }
-+                for (int X = 0; X < nh; ++X) {
-+                    if (moe_c_up_ptrs_[X].size() < max_u) { moe_c_up_ptrs_[X].resize(max_u); }
-+                    if (moe_c_dn_ptrs_[X].size() < max_u) { moe_c_dn_ptrs_[X].resize(max_u); }
-+                }
-+                int n_cpu_u = 0;
-+                int c_tot = 0;
-+                moe_c_off_[0] = 0;
-+                for (int i = 0; i < n_ram_u; ++i) {
-+                    const int32_t idx = tp_cpu_pf_order_[(size_t) i];
-+                    const int32_t e   = tp_cpu_uniq_e_[(size_t) idx];
-+                    const int32_t cnt = tp_cpu_cnt_[(size_t) idx];
-+                    const int32_t rs  = l0.ram_slot_of[(size_t) e];
-+                    if (i < n_stage_tot) {
-+                        const int di = i % tp_n_;
-+                        tp_cpu_pf_owner_[(size_t) e] = (int8_t) di;
-+                        tp_cpu_pf_pos_[(size_t) e]   = s_tot_d[di];
-+                        s_tot_d[di] += cnt;
-+                        tp_cpu_pf_rslots_[di].push_back(rs);
-+                        tp_cpu_pf_off_[di].push_back(s_tot_d[di]);
-+                        ++n_stage_d[di];
-+                    } else {
-+                        tp_cpu_pf_owner_[(size_t) e] = (int8_t) -1;
-+                        tp_cpu_pf_pos_[(size_t) e]   = c_tot;
-+                        for (int X = 0; X < nh; ++X) {
-+                            moe_c_up_ptrs_[X][(size_t) n_cpu_u] = l0.up_ram_parts[X] + (size_t) rs * (size_t) l0.up_part_stride;
-+                            moe_c_dn_ptrs_[X][(size_t) n_cpu_u] = l0.dn_ram_parts[X] + (size_t) rs * (size_t) l0.dn_part_stride;
-+                        }
-+                        c_tot += cnt;
-+                        moe_c_off_[(size_t) n_cpu_u + 1u] = c_tot;
-+                        ++n_cpu_u;
-+                    }
-+                }
-+                for (int p = 0; p < n_pairs; ++p) {
-+                    const int32_t e = h_moe_ids_[p];
-+                    if (e >= 0 && (uint32_t) e < n_exp_ && l0.exp_tier[(size_t) e] == 1) {
-+                        const int8_t own = tp_cpu_pf_owner_[(size_t) e];
-+                        if (own >= 0) {
-+                            tp_cpu_stage_pairs_[own][tp_cpu_pf_pos_[(size_t) e]++] = p;
-+                        } else {
-+                            const int32_t pos = tp_cpu_pf_pos_[(size_t) e]++;
-+                            moe_c_toks_[(size_t) pos] = p / (int) k_;
-+                            moe_c_wts_[(size_t) pos]  = h_moe_wts_[p];
-+                        }
-+                    }
-+                }
-+                for (int i = 0; i < n_ram_u; ++i) {
-+                    const int32_t e = tp_cpu_uniq_e_[(size_t) i];
-+                    tp_cpu_slot_of_[(size_t) e]  = -1;
-+                    tp_cpu_pf_owner_[(size_t) e] = -1;
-+                }
-+
-+                // Kick CPU worker for the coldest subset in parallel with 4-GPU PCIe-to-WMMA staging
-+                if (n_cpu_u > 0) {
-+                    tp_cpu_kick_presorted(&l0, T, n_cpu_u);
-+                }
-+
-+                int max_n_stage_d = 0;
-+                for (int di = 0; di < tp_n_; ++di) {
-+                    if (n_stage_d[di] == 0) { continue; }
-+                    max_n_stage_d = std::max(max_n_stage_d, n_stage_d[di]);
-+                    DevCtx & d = devs_[(size_t) di];
-+                    Workspace & w = d.ws;
-+                    cudaSetDevice(d.runtime);
-+                    NCCK(cudaMemcpyAsync(w.moe_sorted_pairs, tp_cpu_stage_pairs_[di],
-+                                         (size_t) s_tot_d[di] * sizeof(int32_t),
-+                                         cudaMemcpyHostToDevice, d.copy_h2d_stream));
-+                    NCCK(cudaMemsetAsync(w.buf_a, 0, (size_t) n_pairs * (size_t) L_ * sizeof(float), d.stream));
-+                    prep_x_bf16_kernel<<<T, 256, 0, d.stream>>>(w.latent, (int) L_,
-+                                                                 reinterpret_cast<uint16_t *>(w.x16), (int) L_);
-+                    NCCK(cudaGetLastError());
-+                }
-+
-+                constexpr int    kOffPos   = kTpStageBatch;
-+                constexpr int    kNuniqPos = 2 * kTpStageBatch + 1;
-+                constexpr size_t kMetaInts = (size_t) (2 * kTpStageBatch + 2);
-+                for (int b = 0; b < max_n_stage_d; b += kTpStageBatch) {
-+                    for (int di = 0; di < tp_n_; ++di) {
-+                        if (b >= n_stage_d[di]) { continue; }
-+                        const int  bc      = std::min(kTpStageBatch, n_stage_d[di] - b);
-+                        const int  bank    = (b / kTpStageBatch) % kTpStageBanks;
-+                        const bool wrapped = (b >= kTpStageBanks * kTpStageBatch);
-+                        DevCtx &    d = devs_[(size_t) di];
-+                        Workspace & w = d.ws;
-+                        cudaSetDevice(d.runtime);
-+                        if (wrapped) {
-+                            NCCK(cudaEventSynchronize(d.ev_stage_h2d[bank]));
-+                        }
-+                        const int base_p = tp_cpu_pf_off_[di][(size_t) b];
-+                        for (int i = 0; i < bc; ++i) { tp_cpu_stage_meta_[di][bank][i] = i; }
-+                        for (int i = 0; i <= bc; ++i) {
-+                            tp_cpu_stage_meta_[di][bank][kOffPos + i] = tp_cpu_pf_off_[di][(size_t) (b + i)] - base_p;
-+                        }
-+                        tp_cpu_stage_meta_[di][bank][kNuniqPos] = bc;
-+                        if (wrapped) {
-+                            NCCK(cudaStreamWaitEvent(d.copy_h2d_stream, d.ev_stage_done[bank], 0));
-+                        }
-+                        for (int i = 0; i < bc; ++i) {
-+                            const int32_t rslot = tp_cpu_pf_rslots_[di][(size_t) (b + i)];
-+                            uint8_t * dst_up = d.stage_up_d[bank] + (size_t) i * (size_t) l0.up_stride;
-+                            uint8_t * dst_dn = d.stage_dn_d[bank] + (size_t) i * (size_t) l0.dn_stride;
-+                            for (int X = 0; X < nh; ++X) {
-+                                NCCK(cudaMemcpyAsync(dst_up + (size_t) X * (size_t) l0.up_part_stride,
-+                                                     l0.up_ram_parts[X] + (size_t) rslot * (size_t) l0.up_part_stride,
-+                                                     (size_t) l0.up_part_stride,
-+                                                     cudaMemcpyHostToDevice, d.copy_h2d_stream));
-+                                NCCK(cudaMemcpyAsync(dst_dn + (size_t) X * (size_t) l0.dn_part_stride,
-+                                                     l0.dn_ram_parts[X] + (size_t) rslot * (size_t) l0.dn_part_stride,
-+                                                     (size_t) l0.dn_part_stride,
-+                                                     cudaMemcpyHostToDevice, d.copy_h2d_stream));
-+                            }
-+                        }
-+                        NCCK(cudaMemcpyAsync(d.stage_meta_d[bank], tp_cpu_stage_meta_[di][bank],
-+                                             kMetaInts * sizeof(int32_t),
-+                                             cudaMemcpyHostToDevice, d.copy_h2d_stream));
-+                        NCCK(cudaEventRecord(d.ev_stage_h2d[bank], d.copy_h2d_stream));
-+                        NCCK(cudaStreamWaitEvent(d.stream, d.ev_stage_h2d[bank], 0));
-+                        short * exp_up_bf16 = reinterpret_cast<short *>(w.exp_up);
-+                        moe_up_mxfp4_grouped_wmma_64x32_k64_kernel<<<dim3((unsigned) grid_for((int) l0.ffn_width, 64), (unsigned) bc, 1u), 256, 0, d.stream>>>(
-+                            d.stage_up_d[bank], nullptr, l0.up_stride, (int) L_, (int) l0.ffn_width, (int) k_,
-+                            d.stage_meta_d[bank], d.stage_meta_d[bank] + kOffPos, w.moe_sorted_pairs + base_p,
-+                            d.stage_meta_d[bank] + kNuniqPos, reinterpret_cast<const short *>(w.x16), exp_up_bf16);
-+                        moe_down_slot_mxfp4_grouped_wmma_64x32_k64_kernel<<<dim3((unsigned) grid_for((int) L_, 64), (unsigned) bc, 1u), 256, 0, d.stream>>>(
-+                            d.stage_dn_d[bank], nullptr, l0.dn_stride, (int) l0.ffn_width, (int) L_,
-+                            d.stage_meta_d[bank], d.stage_meta_d[bank] + kOffPos, w.moe_sorted_pairs + base_p,
-+                            d.stage_meta_d[bank] + kNuniqPos, w.router_wts, exp_up_bf16, w.buf_a);
-+                        NCCK(cudaEventRecord(d.ev_stage_done[bank], d.stream));
-+                        NCCK(cudaGetLastError());
-+                    }
-+                }
-+                const int n_floats = T * (int) L_;
-+                for (int di = 0; di < tp_n_; ++di) {
-+                    if (n_stage_d[di] == 0) { continue; }
-+                    DevCtx &    d = devs_[(size_t) di];
-+                    Workspace & w = d.ws;
-+                    cudaSetDevice(d.runtime);
-+                    moe_down_reduce_kernel<<<dim3((unsigned) grid_for((int) L_, 256), (unsigned) T, 1), 256, 0, d.stream>>>(
-+                        w.buf_a, w.routed_norm, (int) L_, (int) k_, nullptr, nullptr);
-+                    add_kernel<<<(unsigned) grid_for(n_floats, 256), 256, 0, d.stream>>>(
-+                        w.routed, w.routed_norm, n_floats);
-+                    NCCK(cudaGetLastError());
-+                }
-+                if (n_cpu_u > 0) {
-+                    tp_cpu_join();
-+                    if (tp_cpu_job_has_work_) {
-+                        cudaSetDevice(d0.runtime);
-+                        const int rslot = tp_cpu_cur_slot_;
-+                        NCCK(cudaMemcpyAsync(d0.ws.buf_a, tp_cpu_routed_buf_[rslot],
-+                                             (size_t) n_floats * sizeof(float),
-+                                             cudaMemcpyHostToDevice, d0.stream));
-+                        NCCK(cudaEventRecord(tp_cpu_ev_h2d_[rslot][0], d0.stream));
-+                        tp_cpu_ev_h2d_pending_[rslot] |= 1u;
-+                        add_kernel<<<(unsigned) grid_for(n_floats, 256), 256, 0, d0.stream>>>(
-+                            d0.ws.routed, d0.ws.buf_a, n_floats);
-+                        NCCK(cudaGetLastError());
-+                    }
-+                }
-+                return false;
+         NCCK(cudaGetLastError());
++        if (l.tp_cpu_whole) {
++            if (!fused_rl) {
++                launch_gemm(w, l.ffn_latent_down, w.shortcut, (int) E_, w.latent, (int) L_, T, false, st);
 +            }
++            if (di == 0 && layers_tp_[l.layer_idx][0].n_ram > 0) {
++                const int b = tp_cpu_buf_idx_ & 1;
++                if (tp_cpu_ev_h2d_pending_[b]) {
++                    NCCK(cudaEventSynchronize(tp_cpu_ev_h2d_[b]));
++                    tp_cpu_ev_h2d_pending_[b] = false;
++                }
++                const size_t ib = (size_t) T * (size_t) k_ * sizeof(int32_t);
++                const size_t wb = (size_t) T * (size_t) k_ * sizeof(float);
++                const size_t lb = (size_t) T * (size_t) L_ * sizeof(float);
++                NCCK(cudaMemcpyAsync(tp_cpu_ids_h_, w.router_ids, ib, cudaMemcpyDeviceToHost, st));
++                NCCK(cudaMemcpyAsync(tp_cpu_wts_h_, w.router_wts, wb, cudaMemcpyDeviceToHost, st));
++                NCCK(cudaMemcpyAsync(tp_cpu_lat_h_, w.latent, lb, cudaMemcpyDeviceToHost, st));
++                NCCK(cudaEventRecord(tp_cpu_ev_route_, st));
++                {
++                    std::lock_guard<std::mutex> lk(tp_cpu_mu_);
++                    tp_cpu_job_il_  = l.layer_idx;
++                    tp_cpu_job_T_   = T;
++                    tp_cpu_job_buf_ = b;
++                    tp_cpu_busy_    = true;
++                    tp_cpu_err_     = nullptr;
++                }
++                tp_cpu_cv_.notify_one();
++            }
++            if (l.tp_cpu_vram_n == 0 || !l.up_table_d || !l.dn_table_d) {
++                NCCK(cudaMemsetAsync(w.routed, 0, (size_t) T * (size_t) L_ * sizeof(float), st));
++                return;
++            }
++            const int n_pairs = T * (int) k_;
++            const int max_u   = std::min<int>((int) n_exp_, n_pairs);
++            moe_group_kernel<<<1, 256, 0, st>>>(w.router_ids, n_pairs, (int) n_exp_,
++                                                w.moe_uniq_eids, w.moe_exp_off, w.moe_sorted_pairs, w.moe_n_uniq,
++                                                l.up_table_d);
++            NCCK(cudaGetLastError());
++            quant_x_q8_kernel<<<dim3((unsigned) (L_ >> 5), (unsigned) T, 1u), 32, 0, st>>>(
++                w.latent, (int) L_, w.xq, w.xd, (int) L_);
++            NCCK(cudaGetLastError());
++#if defined(MAYA_USE_SYCL)
++            const int grp_r = 8;
++#else
++            const int grp_r = 16;
 +#endif
-+            const bool late = tpmx_late_part_ && T <= 8;
-+            if (late) { return true; }
-+            tp_cpu_join();
-+            if (tp_cpu_job_has_work_) {
-+                cudaSetDevice(d0.runtime);
-+                const int rslot = tp_cpu_cur_slot_;
-+                const size_t n_floats = (size_t) T * (size_t) L_;
-+                NCCK(cudaMemcpyAsync(d0.ws.buf_a, tp_cpu_routed_buf_[rslot], n_floats * sizeof(float),
-+                                     cudaMemcpyHostToDevice, d0.stream));
-+                NCCK(cudaEventRecord(tp_cpu_ev_h2d_[rslot][0], d0.stream));
-+                tp_cpu_ev_h2d_pending_[rslot] |= 1u;
-+                add_kernel<<<(unsigned) grid_for((int) n_floats, 256), 256, 0, d0.stream>>>(
-+                    d0.ws.routed, d0.ws.buf_a, (int) n_floats);
-+                NCCK(cudaGetLastError());
-+            }
-+            return false;
-+        }
-         cudaSetDevice(d0.runtime);
-         const bool late = tpmx_late_part_ && T <= 8;
-         finish_helper_moe(lv[0], d0.ws, T, slot, d0.stream, /*combine_add=*/false, /*use_flag_sync=*/false,
-@@ -43478,6 +44252,21 @@ class cuda_backend final : public backend {
-             launch_rmsnorm(w.routed, l.ffn_routed_norm, w.routed_norm, (int) L_, T, st);
-             return;
-         }
-+        if (tp_cpu_) {
-+            tp_cpu_join();
-+            if (tp_cpu_job_has_work_) {
-+                const int rslot = tp_cpu_cur_slot_;
-+                NCCK(cudaMemcpyAsync(w.buf_a, tp_cpu_routed_buf_[rslot], (size_t) T * (size_t) L_ * sizeof(float),
-+                                     cudaMemcpyHostToDevice, st));
-+                NCCK(cudaEventRecord(tp_cpu_ev_h2d_[rslot][di], st));
-+                tp_cpu_ev_h2d_pending_[rslot] |= (1u << di);
-+                rmsnorm_add_kernel<<<T, 256, 0, st>>>(w.routed, w.buf_a, l.ffn_routed_norm, w.routed_norm, (int) L_, rms_eps_);
-+                NCCK(cudaGetLastError());
-+            } else {
-+                launch_rmsnorm(w.routed, l.ffn_routed_norm, w.routed_norm, (int) L_, T, st);
-+            }
++            moe_up_mxfp4_grouped_dp4a_kernel<<<dim3((unsigned) grid_for((int) fx_loc, grp_r), (unsigned) max_u, 1u), 256, 0, st>>>(
++                nullptr, l.up_table_d, l.ffn_up_exps.expert_stride, (int) L_, (int) fx_loc, (int) k_,
++                w.moe_uniq_eids, w.moe_exp_off, w.moe_sorted_pairs, w.moe_n_uniq, w.xq, w.xd, w.exp_up);
++            NCCK(cudaGetLastError());
++            quant_x_q8_kernel<<<dim3((unsigned) (fx_loc >> 5), (unsigned) n_pairs, 1u), 32, 0, st>>>(
++                w.exp_up, (int) fx_loc, w.xq, w.xd, (int) fx_loc, w.router_ids, l.up_table_d);
++            NCCK(cudaGetLastError());
++            moe_down_slot_mxfp4_grouped_dp4a_kernel<<<dim3((unsigned) grid_for((int) L_, grp_r), (unsigned) max_u, 1u), 256, 0, st>>>(
++                nullptr, l.dn_table_d, l.ffn_down_exps.expert_stride, (int) fx_loc, (int) L_,
++                w.moe_uniq_eids, w.moe_exp_off, w.moe_sorted_pairs, w.moe_n_uniq, w.router_wts,
++                w.xq, w.xd, w.buf_a);
++            NCCK(cudaGetLastError());
++            moe_down_reduce_kernel<<<dim3((unsigned) grid_for((int) L_, 256), (unsigned) T, 1), 256, 0, st>>>(
++                w.buf_a, w.routed, (int) L_, (int) k_, w.router_ids, l.up_table_d);
++            NCCK(cudaGetLastError());
 +            return;
 +        }
-         DevCtx & helper = devs_[(size_t) helper_di_];
-         const int ex_idx = (l.is_mtp ? mtp_tp_[0] : layers_tp_[l.layer_idx][0]).exch_idx;
-         const HelperExchSlot & ex = exch_[(size_t) ex_idx];
-@@ -44027,7 +44816,7 @@ class cuda_backend final : public backend {
-                 cudaSetDevice(devs_[(size_t) di].runtime);
-                 NCCK(cudaStreamSynchronize(devs_[(size_t) di].stream));
-             }
--            if (tp_mixed_ && !kv_only) {   // (the MTP block's routed ids: the tier tally, the profile.  kv_only: no
-+            if (tp_mixed_ && !tp_cpu_ && !kv_only) {   // (the MTP block's routed ids: the tier tally, the profile.  kv_only: no
-                                            //  MoE block ran - nothing pending; the trunk's batch tallied its own)
-                 cudaSetDevice(devs_[0].runtime);
-                 process_expert_hits_and_rebalance(0);
+         if (!fused_rl) {
+             const bool reuse_sc = (T > 8 && l.ffn_gate_inp.type == l.ffn_latent_down.type &&
+                                    (l.ffn_gate_inp.type == T_BF16 || l.ffn_gate_inp.type == T_Q8_0));
+@@ -42584,6 +43043,27 @@ class cuda_backend final : public backend {
+                     }
+                     NCCK(cudaGetLastError());
+                 }
++                if (tp_cpu_ && is_moe && layers_tp_[il][0].n_ram > 0) {
++                    {
++                        std::unique_lock<std::mutex> lk(tp_cpu_mu_);
++                        tp_cpu_cv_.wait(lk, [&]() { return !tp_cpu_busy_; });
++                    }
++                    if (tp_cpu_err_) {
++                        std::exception_ptr ep = tp_cpu_err_;
++                        tp_cpu_err_ = nullptr;
++                        std::rethrow_exception(ep);
++                    }
++                    const int b = tp_cpu_buf_idx_ & 1;
++                    tp_cpu_buf_idx_ ^= 1;
++                    DevCtx & d0 = devs_[0];
++                    cudaSetDevice(d0.runtime);
++                    const size_t lb = (size_t) T * (size_t) L_ * sizeof(float);
++                    NCCK(cudaMemcpyAsync(d0.ws.buf_a, tp_cpu_routed_buf_[b], lb, cudaMemcpyHostToDevice, d0.stream));
++                    NCCK(cudaEventRecord(tp_cpu_ev_h2d_[b], d0.stream));
++                    tp_cpu_ev_h2d_pending_[b] = true;
++                    add_kernel<<<grid_for(T * (int) L_, 256), 256, 0, d0.stream>>>(d0.ws.routed, d0.ws.buf_a, T * (int) L_);
++                    NCCK(cudaGetLastError());
++                }
+                 if (!use_dma_ar) {
+                     for (int di = 0; di < tp_n_; ++di) {
+                         DevCtx & d = devs_[(size_t) di];
