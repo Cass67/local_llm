@@ -3559,7 +3559,10 @@
             "HY4_STREAM_PIPE": "1",
             "HY4_FUSED_MIN_T": "32",
             "HY4_TP_PSTREAM": "1",
-            "HY4_TP_PSTREAM_ASYNC": "1"
+            "HY4_TP_PSTREAM_ASYNC": "1",
+            "HY4_TP_FFN0_FAST": "1",
+            "HY4_LANE_SMALL_FAST": "1",
+            "HY4_TP_PSTREAM_PIPE": "8"
           }
         }
       }

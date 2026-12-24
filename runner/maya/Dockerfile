@@ -37,6 +37,7 @@ ARG MAYA_REPO=https://github.com/mw00/project-maya.git
 # 0039: unlock MAYA_NC_BATCH_MAX=4096, 4-GPU zero-copy prefill staging (3x8), profile save, pause-spin (rebased on v1.2.39).
 # 0040: CPU-lane next-band MXFP4 prefetch (rebased on v1.2.39).
 # 0041: sync HY4_TP_PSTREAM pinned-expert map (ps_of/ps_ex/ps_mem) on HY4_TP_HOT swaps + preserve upstream err.
+# 0042: opt-in HY4_TP_PSTREAM_PIPE=<N> 2-bank async DMA/compute ping-pong overlap in experts_streamed.
 ARG MAYA_REF=cc01646f2ce1cc27e4587415f3d645723b469714
 ARG ROCM_TARBALL=https://nightly.repo.amd.com/rocm/core/tarball/therock-dist-linux-gfx110X-all-10.4.0a20261217.tar.gz
 # the ggml maya.py's setup pins (third_party/llama.cpp)
