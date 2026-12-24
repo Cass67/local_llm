@@ -60,7 +60,7 @@ index bbbc7f7e..87cc46df 100644
      add_executable(nc_test_mixed_plan "${_nc_root}/tests/nemochonk/test_mixed_plan.cpp")
      target_include_directories(nc_test_mixed_plan PRIVATE "${_nc_src}")
 diff --git a/maya.py b/maya.py
-index b1eb6709..a900bd7c 100755
+index a33a4ca9..c85dfff0 100755
 --- a/maya.py
 +++ b/maya.py
 @@ -1006,6 +1006,18 @@ NEMOCHONK_IDX_F16_ROW = 256
@@ -82,7 +82,7 @@ index b1eb6709..a900bd7c 100755
  
  
  def nemochonk_normalize_kv(kv: str | None) -> str:
-@@ -9446,8 +9458,8 @@ def bench_exe(cfg: dict) -> Path:
+@@ -9457,8 +9469,8 @@ def bench_exe(cfg: dict) -> Path:
  
  def bench_chat(family: str, tokenizer_dir: Path):
      """--bench's prompt for a question, in the model family's own chat format, thinking off: GLM's markers, DeepSeek's
@@ -93,7 +93,7 @@ index b1eb6709..a900bd7c 100755
      if family == "deepseek":
          return "<｜begin▁of▁sentence｜><｜User｜>{}<｜Assistant｜></think>".format
      if family == "minimax":
-@@ -9487,6 +9499,11 @@ def bench_chat(family: str, tokenizer_dir: Path):
+@@ -9498,6 +9510,11 @@ def bench_chat(family: str, tokenizer_dir: Path):
          except Exception:  # noqa: BLE001 - a template the server's renderer does not take: the same turns, written out
              return Q4S.thinking_off
          return lambda q: tpl.render([{"role": "user", "content": q}], enable_thinking=False)
@@ -105,7 +105,7 @@ index b1eb6709..a900bd7c 100755
      return "[gMASK]<sop><|user|>\n{}<|assistant|>\n</think>".format
  
  
-@@ -16591,8 +16608,14 @@ def nemochonk_tokenizer_step(a, home: Path, gguf: Path) -> Path:
+@@ -16628,8 +16645,14 @@ def nemochonk_tokenizer_step(a, home: Path, gguf: Path) -> Path:
  
  def write_config_nemochonk(a, pc: dict, meta: dict | None, gguf: Path, tok: Path, ctx: int, kv: str, drafting: str,
                             models_root: Path, home: Path, mmproj: Path | None, prev: dict,
@@ -122,7 +122,7 @@ index b1eb6709..a900bd7c 100755
      step(8, "the configuration and the start script")
      cfg_path = ROOT / f"{Q.config_stem('nemochonk', key)}.json"
      before = {str(cfg_path): cfg_path.read_text(encoding="utf-8-sig")} if cfg_path.exists() else {}
-@@ -16601,18 +16624,23 @@ def write_config_nemochonk(a, pc: dict, meta: dict | None, gguf: Path, tok: Path
+@@ -16638,7 +16661,11 @@ def write_config_nemochonk(a, pc: dict, meta: dict | None, gguf: Path, tok: Path
      flags = nemochonk_engine_flags(NEMOCHONK_EXE)
      use_mmproj = mmproj if (mmproj is not None and not getattr(a, "no_vision", False)) else None
      args = nemochonk_platform_args(pc, gguf, ctx, kv, drafting, mmproj=use_mmproj, engine_flags=flags)
@@ -132,7 +132,10 @@ index b1eb6709..a900bd7c 100755
 +    args += list(extra_args or [])
 +    kept = keep_args([str(x) for x in old.get("args") or []], args,
 +                     tuple(f for f in NEMOCHONK_KEPT_FLAGS if recipe_env is None or f not in FLASH_CONTEXT_FLAGS))
-     if getattr(a, "vram_reserve_mib", None) is not None:
+     if getattr(a, "parallel", None) is not None:
+         set_arg(args, "--parallel", a.parallel)
+     else:
+@@ -16647,13 +16674,14 @@ def write_config_nemochonk(a, pc: dict, meta: dict | None, gguf: Path, tok: Path
          put = set_vram_reserve(args, "nemochonk", a.vram_reserve_mib)
          kept = [k for k in kept if not k.startswith("--reserve-gb ")]
          ok(f"VRAM kept free on each GPU: {a.vram_reserve_mib} MiB (--vram-reserve-mib: {put})")
@@ -150,7 +153,7 @@ index b1eb6709..a900bd7c 100755
             "sampling": sampling, "reasoning_effort": effort,
             "lib_dirs": (meta or {}).get("lib_dirs") or old.get("lib_dirs") or [],
             "log": str(cfg_path.with_suffix(".log"))}
-@@ -16622,6 +16650,16 @@ def write_config_nemochonk(a, pc: dict, meta: dict | None, gguf: Path, tok: Path
+@@ -16663,6 +16691,16 @@ def write_config_nemochonk(a, pc: dict, meta: dict | None, gguf: Path, tok: Path
                          "written": time.strftime("%Y-%m-%d %H:%M")}
      set_mixed_gpus(cfg, getattr(a, "mixed_gpus", None))
      env = dict(old.get("env") or {})
@@ -167,7 +170,7 @@ index b1eb6709..a900bd7c 100755
      env.update(parse_env(getattr(a, "env", None) or []))
      if pc.get("backend") == "intel":                   # (Intel SYCL: leave ONEAPI_DEVICE_SELECTOR unset for auto Arc)
          env.pop("ONEAPI_DEVICE_SELECTOR", None)
-@@ -16740,6 +16778,8 @@ def choose_nemochonk_quant(a, prev: dict) -> str:
+@@ -16781,6 +16819,8 @@ def choose_nemochonk_quant(a, prev: dict) -> str:
          return a.nemochonk_quant
      keys = [k for k in NEMOCHONK_QUANTS if nemochonk_published(k)]
      before = (prev.get("installer") or {}).get("nemochonk_quant")
@@ -176,7 +179,7 @@ index b1eb6709..a900bd7c 100755
      if getattr(a, "model_dir", None):
          gguf, _ = nemochonk_find_gguf_and_mmproj(Path(a.model_dir).expanduser().resolve())
          if gguf is not None:
-@@ -16770,6 +16810,8 @@ def set_up_nemochonk(a, prev: dict) -> Path | None:
+@@ -16811,6 +16851,8 @@ def set_up_nemochonk(a, prev: dict) -> Path | None:
      """NemoChonk-Nano-95B-A7B-Preview setup steps 1-8 (CUDA sm_70+, AMD HIP Halo/Mixed/XTX, Intel Arc SYCL)."""
      if config_family(prev) != "nemochonk":
          prev = {}
@@ -185,7 +188,7 @@ index b1eb6709..a900bd7c 100755
      inst = prev.get("installer") or {}
      a.gpus_before = prev.get("gpu")
  
-@@ -16875,6 +16917,301 @@ def set_up_nemochonk(a, prev: dict) -> Path | None:
+@@ -16919,6 +16961,301 @@ def set_up_nemochonk(a, prev: dict) -> Path | None:
      return cfg_path
  
  
@@ -487,7 +490,7 @@ index b1eb6709..a900bd7c 100755
  QWEN4_HIDDEN = 2048   # Qwen4-35B-A3B's hidden size: the size of its refusal direction
  
  
-@@ -16969,6 +17306,15 @@ def model_option(a) -> str | None:
+@@ -17013,6 +17350,15 @@ def model_option(a) -> str | None:
          if key is not None:
              a.ling_quant = key
          return None
@@ -503,7 +506,7 @@ index b1eb6709..a900bd7c 100755
      if family == "nemochonk":
          given = getattr(a, "nemochonk_quant", None)
          named_tier = any(t in a.model.strip().lower() for t in ("maya-s", "maya-m", "maya-l"))
-@@ -17098,12 +17444,15 @@ def main() -> int:
+@@ -17142,12 +17488,15 @@ def main() -> int:
                           "default, 0.9 GB), BF16, F32 (1.8 GB); off = text only (as --no-vision). The engine built "
                           "today takes --mmproj for the vision tower alone, so its server reads text only and nothing "
                           "is downloaded yet")
@@ -521,7 +524,7 @@ index b1eb6709..a900bd7c 100755
      ap.add_argument("--draft", choices=list(DRAFTS),
                      help="how the model drafts: mtp = its MTP block (the default), dflash2 = a DFlash2 drafter "
                           f"(downloads {DFLASH['bytes'] / 1e9:.1f} GB; NVIDIA RTX 30 / A100 and newer, Apple Silicon, "
-@@ -17133,7 +17482,8 @@ def main() -> int:
+@@ -17177,7 +17526,8 @@ def main() -> int:
      ap.add_argument("--force-fit", action="store_true",
                      help="GLM-5.3-Flash: set up a quant even where the setup works out that it cannot start on this "
                           "PC's one NVIDIA card, not even with its experts on the CPU (it then warns instead of "
@@ -890,10 +893,10 @@ index 0c4c90b8..626eafee 100644
  if __name__ == "__main__":
      unittest.main()
 diff --git a/serve/web/models.js b/serve/web/models.js
-index 8d67957d..26092fa4 100644
+index 5ab1fca4..f33229c5 100644
 --- a/serve/web/models.js
 +++ b/serve/web/models.js
-@@ -1204,14 +1204,17 @@ function Download() {
+@@ -1227,14 +1227,17 @@ function Download() {
      <span>The setup's own download: it resumes where it stopped, checks every file's sha256, then builds the pack and writes the model's config, which appears in the list.</span>
      ${MS.catErr ? html`<div class="mdl-warn mdl-warn--err" role="alert">${MS.catErr}</div>` : !C ? html`<span role="status">Reading the catalog…</span>`
        : html`${C.models.filter((c) => c.top).map(row)}
@@ -914,7 +917,7 @@ index 8d67957d..26092fa4 100644
          ${C.models.some((c) => qwen4moeRow(c) && !c.top) ? html`<b class="mdl-add__group">Qwen4-35B-A3B</b>
            <span>${QWEN4MOE_DOWNLOADS}</span>
            ${C.models.filter((c) => qwen4moeRow(c) && !c.top).map(row)}` : null}`}
-@@ -1227,6 +1230,13 @@ export const DS1214_DOWNLOADS = "The newer DeepSeek checkpoint. Maya's own Maya-
+@@ -1250,6 +1253,13 @@ export const DS1214_DOWNLOADS = "The newer DeepSeek checkpoint. Maya's own Maya-
    "with Maya's n-gram tables, drafter and vision tower (GGUFs) or DeepSeek's 1214 Engram tables (EXL3).";
  export const DS1214_DOWNLOADS_SOON = "The newer DeepSeek checkpoint in unsloth's GGUFs, each with Maya's n-gram tables, " +
    "drafter and vision tower. Maya's own Maya-XS appears here, recommended, once it is published.";
@@ -2888,7 +2891,7 @@ index 00000000..5f89fa10
 +
 +}  // namespace nc
 diff --git a/src/nemochonk/gpu/nc_gpu_backend.cu b/src/nemochonk/gpu/nc_gpu_backend.cu
-index aa315bad..72ef88bd 100644
+index b06ab75a..e883ba44 100644
 --- a/src/nemochonk/gpu/nc_gpu_backend.cu
 +++ b/src/nemochonk/gpu/nc_gpu_backend.cu
 @@ -8,6 +8,8 @@
@@ -4982,7 +4985,7 @@ index aa315bad..72ef88bd 100644
                              auto ensure_moe_cpu_pools = [&]() {
                                  if (!moe_cpu_pools_.empty()) { return; }
                                  auto node_cpus = nc::numa_physical_cpus();
-@@ -22293,6 +23324,362 @@ class cuda_backend final : public backend {
+@@ -22290,6 +23321,362 @@ class cuda_backend final : public backend {
          };
  
          if (tp_) {
@@ -5345,7 +5348,7 @@ index aa315bad..72ef88bd 100644
              auto upload_tp_layer = [&](const layer_tensors & t, uint32_t il, int g_idx, int s_idx,
                                         std::vector<LayerGpu> & dst_vec) {
                  dst_vec.resize((size_t) tp_n_);
-@@ -22367,7 +23754,15 @@ class cuda_backend final : public backend {
+@@ -22364,7 +23751,15 @@ class cuda_backend final : public backend {
                              l.ffn_down = upload_col_slice(t.ffn_down, di, fd0_l[(size_t) di], fdn_l[(size_t) di], uploaded_vram);
                          } else {
                              if (!t.is_mtp) { l.hc_moe_read = upload_float_dev(*t.hc_moe_read, di, uploaded_vram); }
@@ -5362,7 +5365,7 @@ index aa315bad..72ef88bd 100644
                              l.router_bias_d = upload_float_dev(*t.ffn_exp_probs_b, di, uploaded_vram);
                              l.ffn_routed_norm = upload_float_dev(*t.ffn_routed_norm, di, uploaded_vram);
                              l.ffn_gate_inp = upload_mat_dev(t.ffn_gate_inp, di, uploaded_vram);
-@@ -22376,6 +23771,25 @@ class cuda_backend final : public backend {
+@@ -22373,6 +23768,25 @@ class cuda_backend final : public backend {
                              l.ffn_up_shexp = upload_row_slice(t.ffn_up_shexp, di, sh.fx0, sh.fx_n, uploaded_vram);
                              l.ffn_down_shexp = upload_col_slice(t.ffn_down_shexp, di, sh.fx0, sh.fx_n, uploaded_vram);
  
@@ -5388,7 +5391,7 @@ index aa315bad..72ef88bd 100644
                              // Sharded MXFP4 experts (weighted uneven shard per device)
                              const uint64_t up_rb = row_bytes(t.ffn_up_exps->type, L_);
                              const uint64_t up_st_full = up_rb * (uint64_t) Fx_;
-@@ -22401,20 +23815,24 @@ class cuda_backend final : public backend {
+@@ -22398,20 +23812,24 @@ class cuda_backend final : public backend {
                              allocs_.emplace_back(di, p_dn);
                              uploaded_vram += (uint64_t) n_exp_ * dn_st_loc;
                              l.ffn_down_exps = {p_dn, t.ffn_down_exps->type, sh.fx_n, L_, dn_rb_loc, dn_st_loc};
@@ -5415,7 +5418,7 @@ index aa315bad..72ef88bd 100644
                      if (t.ffn_up_exps && t.ffn_up_exps->data) {
                          tiers::drop_clean_pages(t.ffn_up_exps->data, t.ffn_up_exps->nbytes);
                      }
-@@ -22432,7 +23850,7 @@ class cuda_backend final : public backend {
+@@ -22429,7 +23847,7 @@ class cuda_backend final : public backend {
                  else { s_idx = (int) sparse_count_++; }
                  if (t.ffn == ffn_kind::moe) {
                      ++moe_layers;
@@ -5424,7 +5427,7 @@ index aa315bad..72ef88bd 100644
                  }
                  total_model_bytes += layer_bytes[il];
                  upload_tp_layer(t, il, g_idx, s_idx, layers_tp_[il]);
-@@ -22441,6 +23859,69 @@ class cuda_backend final : public backend {
+@@ -22438,6 +23856,69 @@ class cuda_backend final : public backend {
                  total_model_bytes += mtp_mand_bytes + mtp_exp_bytes;
                  upload_tp_layer(m.layers[n_layer_], n_layer_, -1, -1, mtp_tp_);
              }
@@ -5494,7 +5497,7 @@ index aa315bad..72ef88bd 100644
              if (token_embd_mapped_d_ != nullptr) {
                  token_embd_.d             = token_embd_mapped_d_;
                  token_embd_.type          = m.token_embd->type;
-@@ -22465,12 +23946,15 @@ class cuda_backend final : public backend {
+@@ -22462,12 +23943,15 @@ class cuda_backend final : public backend {
              output_norm_ = devs_[0].output_norm_tp;
              hc_head_read_ = devs_[0].hc_head_read_tp;
              if (mtp_) {
@@ -5510,7 +5513,7 @@ index aa315bad..72ef88bd 100644
                      total_model_bytes += m.mtp_token_embd->nbytes;
                  }
                  if (!m.mtp_output || m.mtp_output == m.output) {
-@@ -22482,10 +23966,51 @@ class cuda_backend final : public backend {
+@@ -22479,10 +23963,51 @@ class cuda_backend final : public backend {
                          const TpShard & sh = devs_[(size_t) di].sh;
                          mtp_output_tp_[(size_t) di] = upload_row_slice(m.mtp_output, di, sh.v0, sh.v_n, uploaded_vram);
                          devs_[(size_t) di].vram_drafter += uploaded_vram - b0_mo;
@@ -5562,7 +5565,7 @@ index aa315bad..72ef88bd 100644
              }
          } else {
              layer_dev_.assign(n_layer_, 0);
-@@ -22690,7 +24215,7 @@ class cuda_backend final : public backend {
+@@ -22687,7 +24212,7 @@ class cuda_backend final : public backend {
              }
  #if defined(MAYA_USE_HIP)
              const int sdma_env = env_flag("MAYA_NC_SDMA_STAGE");
@@ -5571,7 +5574,7 @@ index aa315bad..72ef88bd 100644
                  devs_.size() == 1 && !devs_[0].integrated && !devs_[0].uma_direct &&
                  max_exp_pair_bytes > 0 && dev_exp_total[0] > vram_exp_rem[0]) {
                  const uint64_t pair_b = max_exp_pair_bytes;
-@@ -22735,14 +24260,15 @@ class cuda_backend final : public backend {
+@@ -22732,14 +24257,15 @@ class cuda_backend final : public backend {
              }
              uint64_t ram_budget =
                  uma_host_ram_budget(ram_total, ram_avail, uma_plans, dev_planned, opt.ram_gb, uma_headroom_ovr);
@@ -5589,7 +5592,7 @@ index aa315bad..72ef88bd 100644
              for (uint32_t il = 0; ram_experts_unpinned && il <= n_layer_; ++il) {
                  if (il == n_layer_ && !mtp_) { break; }
                  if (il >= m.layers.size()) { ram_experts_unpinned = false; break; }
-@@ -23128,6 +24654,25 @@ class cuda_backend final : public backend {
+@@ -23125,6 +24651,25 @@ class cuda_backend final : public backend {
  
              const int rids_slots = std::max<int>(batch_max_, pre_hip_batch_max) * (int) std::max<uint32_t>(1, k_);
              int ssd_slots  = std::min<int>(rids_slots, (int) std::max<uint32_t>(1, n_exp_));
@@ -5615,7 +5618,7 @@ index aa315bad..72ef88bd 100644
  #if defined(MAYA_USE_HIP)
              if (want_sdma_slots > 0) {
                  ssd_slots = std::max<int>(ssd_slots, 2 * want_sdma_slots);
-@@ -23140,14 +24685,28 @@ class cuda_backend final : public backend {
+@@ -23137,14 +24682,28 @@ class cuda_backend final : public backend {
                  d.ssd_ring_slots = ssd_slots;
                  d.ssd_ring_up_stride = max_exp_up_stride;
                  d.ssd_ring_dn_stride = max_exp_dn_stride;
@@ -5646,7 +5649,7 @@ index aa315bad..72ef88bd 100644
                  host_pinned_allocs_.push_back(d.ssd_ring_up_h);
                  host_pinned_allocs_.push_back(d.ssd_ring_dn_h);
                  ram_bytes_ += (uint64_t) ssd_slots * max_exp_pair_bytes;
-@@ -23253,11 +24812,44 @@ class cuda_backend final : public backend {
+@@ -23250,11 +24809,44 @@ class cuda_backend final : public backend {
                  }
              }
  
@@ -5691,7 +5694,7 @@ index aa315bad..72ef88bd 100644
                  const uint64_t delta_l = uploaded_vram - b0_l;
                  const LayerGpu & lg = layers_[il];
                  uint64_t exp_lead_b = 0, exp_help_b = 0;
-@@ -23289,6 +24881,7 @@ class cuda_backend final : public backend {
+@@ -23286,6 +24878,7 @@ class cuda_backend final : public backend {
                  const uint64_t b0_m = uploaded_vram;
                  upload_pipeline_layer(m.layers[n_layer_], n_layer_, 0, mtp_layer_,
                                        vram_exp_rem, ram_exp_rem, mtp_vram_q, mtp_ram_q);
@@ -5699,7 +5702,7 @@ index aa315bad..72ef88bd 100644
                  const uint64_t delta_m = uploaded_vram - b0_m;
                  uint64_t exp_help_b = 0;
                  if (mtp_layer_.ffn == ffn_kind::moe && mixed_helper_ && helper_di_ >= 0 &&
-@@ -23511,6 +25104,10 @@ class cuda_backend final : public backend {
+@@ -23508,6 +25101,10 @@ class cuda_backend final : public backend {
                  rh_.hdr->lead_ready.store(1u, std::memory_order_release);
              }
          }
@@ -5710,7 +5713,7 @@ index aa315bad..72ef88bd 100644
          weights_bytes_ = uploaded_vram;
          ram_bytes_ += ram_bytes_pinned;
  
-@@ -23518,7 +25115,7 @@ class cuda_backend final : public backend {
+@@ -23515,7 +25112,7 @@ class cuda_backend final : public backend {
          // from actual remaining VRAM headroom across all devices using the exact pooled workspace footprint.
          auto align64 = [](size_t n) -> size_t { return (n + 63u) & ~size_t(63u); };
          auto dev_uses_moe_wmma = [&](size_t di_idx, int64_t fx_w) -> bool {
@@ -5719,7 +5722,7 @@ index aa315bad..72ef88bd 100644
  #if !defined(MAYA_USE_HIP) && !defined(MAYA_USE_SYCL)
              return devs_[di_idx].has_wmma;
  #elif defined(MAYA_USE_HIP) && defined(MAYA_HAS_WMMA) && MAYA_HAS_WMMA
-@@ -23547,12 +25144,14 @@ class cuda_backend final : public backend {
+@@ -23544,12 +25141,14 @@ class cuda_backend final : public backend {
          const bool ar_f16_plan = (env_flag("MAYA_NC_AR_F16") != 0);
          auto ws_bytes_for_dev = [&](size_t di_idx, int bm, uint64_t score_budget) -> uint64_t {
              const DevCtx & d   = devs_[di_idx];
@@ -5740,7 +5743,7 @@ index aa315bad..72ef88bd 100644
              const size_t qkv_sz     = (size_t) std::max<int64_t>({ch_w, h_w * D_, h_w * Vd_, 2 * E_, 1});
              const size_t buf_sz     = (size_t) std::max<int64_t>({fd_w, fx_w, (int64_t) k_ * L_, 1});
              const size_t q8_max_in  = (size_t) std::max<int64_t>({2 * E_, h_w * Vd_, fd_w, fx_w, L_,
-@@ -23591,8 +25190,8 @@ class cuda_backend final : public backend {
+@@ -23588,8 +25187,8 @@ class cuda_backend final : public backend {
              const size_t moe_c2   = align64((size_t) bm * E_);
              const size_t scr_fl   = std::max({gdp_fl, sp_fl, moe_base + std::max(moe_c1, moe_c2)});
              const size_t x16_fl   = (size_t) bm * ((x16_max_in + 1u) / 2u);
@@ -5751,7 +5754,7 @@ index aa315bad..72ef88bd 100644
              const size_t dma_fl   = ((dma_el + 3u) / 4u) * 2u;
              const size_t dma_fl1  = ((dma_el1 + 3u) / 4u) * 2u;
              const size_t helper_fl = mixed_helper_
-@@ -23608,12 +25207,12 @@ class cuda_backend final : public backend {
+@@ -23605,12 +25204,12 @@ class cuda_backend final : public backend {
              const int idx_cap     = idx_cap_for(bm, score_budget);
              const int mqa_cap     = mqa_cap_for(bm, idx_cap);
              const size_t sc_str   = (size_t) ((n_ctx_ + 3u) & ~3u);
@@ -5766,7 +5769,7 @@ index aa315bad..72ef88bd 100644
                                          : (di_idx == 0 ? (size_t) kVerifyWindow * hp.n_vocab : 1u);
              const uint64_t ar_f4_est = (((uint64_t) bm * (uint64_t) std::max<int64_t>({S_ * E_, L_ + E_, 1}) + 3ull) / 4ull);
              const uint64_t ar_es_est = (uint64_t) (ar_f16_plan ? sizeof(uint2) : sizeof(float4));
-@@ -23634,13 +25233,17 @@ class cuda_backend final : public backend {
+@@ -23631,13 +25230,17 @@ class cuda_backend final : public backend {
                  : 0ull;
              const uint64_t nowmma_extra_b = 0ull;
  #endif
@@ -5786,7 +5789,7 @@ index aa315bad..72ef88bd 100644
                      if (hp.head_count_kv[il] > 0) { ++sp_on_dev[d]; }
                      else { ++gdp_on_dev[d]; }
                  }
-@@ -23652,7 +25255,7 @@ class cuda_backend final : public backend {
+@@ -23649,7 +25252,7 @@ class cuda_backend final : public backend {
          }
          if (mtp_) {
              if (tp_) {
@@ -5795,7 +5798,7 @@ index aa315bad..72ef88bd 100644
              } else {
                  ++sp_on_dev[0];
              }
-@@ -23699,6 +25302,26 @@ class cuda_backend final : public backend {
+@@ -23696,6 +25299,26 @@ class cuda_backend final : public backend {
              return true;
          };
          uint64_t idx_score_budget = idx_budget_lo;
@@ -5822,7 +5825,7 @@ index aa315bad..72ef88bd 100644
          if (!mixed_helper_) {
  #if defined(MAYA_USE_HIP)
              if (pre_hip_batch_max > kBatchMax && !tp_ && !use_vram_stage_) {
-@@ -23862,6 +25485,41 @@ class cuda_backend final : public backend {
+@@ -23859,6 +25482,41 @@ class cuda_backend final : public backend {
              idx_score_budget = raw_wmma_ok ? idx_budget_wmma : 0ull;
          }
          idx_batch_max_ = idx_cap_for(batch_max_, idx_score_budget);
@@ -5864,7 +5867,7 @@ index aa315bad..72ef88bd 100644
  #if defined(MAYA_USE_HIP)
          const unsigned int tp_mapped_flags = cudaHostAllocMapped | cudaHostAllocPortable | hipHostMallocCoherent;
  #else
-@@ -23948,12 +25606,13 @@ class cuda_backend final : public backend {
+@@ -23945,12 +25603,13 @@ class cuda_backend final : public backend {
          // workspaces per device (sized to each device's shard in TP mode + phase-pooled scratch arena to save VRAM)
          for (size_t di_idx = 0; di_idx < devs_.size(); ++di_idx) {
              DevCtx & d = devs_[di_idx];
@@ -5884,7 +5887,7 @@ index aa315bad..72ef88bd 100644
              const size_t qkv_sz = (size_t) std::max<int64_t>({ch_w, h_w * D_, h_w * Vd_, 2 * E_, 1});
              const size_t buf_sz = (size_t) std::max<int64_t>({fd_w, fx_w, (int64_t) k_ * L_, 1});
              const size_t q8_max_in = (size_t) std::max<int64_t>({2 * E_, h_w * Vd_, fd_w, fx_w, L_,
-@@ -23996,6 +25655,7 @@ class cuda_backend final : public backend {
+@@ -23993,6 +25652,7 @@ class cuda_backend final : public backend {
              w.qkv = slab1;
              w.conv = slab1 + (size_t) batch_max_ * qkv_sz;
              w.exp_up = slab1;
@@ -5892,7 +5895,7 @@ index aa315bad..72ef88bd 100644
              w.buf_a = slab1 + exp_up_sz;
              const size_t slab2_sz = std::max(
                  (size_t) batch_max_ * (size_t) (3 * GdpV_),
-@@ -24124,6 +25784,7 @@ class cuda_backend final : public backend {
+@@ -24121,6 +25781,7 @@ class cuda_backend final : public backend {
              w.routed          = scratch + o_routed;
              w.routed_norm     = scratch + o_rnrm;
              w.exp_up          = scratch + o_exp_up;
@@ -5900,7 +5903,7 @@ index aa315bad..72ef88bd 100644
              w.router_logits   = scratch + o_rlog;
              w.moe_sorted_pairs = reinterpret_cast<int32_t *>(scratch + o_mpairs);
              w.routed_out      = scratch + o_rout;
-@@ -24132,6 +25793,14 @@ class cuda_backend final : public backend {
+@@ -24129,6 +25790,14 @@ class cuda_backend final : public backend {
                  w.latent      = w.take((size_t) batch_max_ * L_);
                  w.router_wts  = w.take((size_t) batch_max_ * std::max<uint32_t>(1, k_));
                  w.router_ids  = w.take_i((size_t) batch_max_ * std::max<uint32_t>(1, k_));
@@ -5915,7 +5918,7 @@ index aa315bad..72ef88bd 100644
              } else if (cpu_moe_) {
                  // Keep latent/router_wts/router_ids/moe_sorted_pairs persistent across Mixer so prefill_early
                  // overlaps D2H and H2D metadata/staging copies on copy_h2d_stream without aliasing Mixer scratch.
-@@ -24191,27 +25860,49 @@ class cuda_backend final : public backend {
+@@ -24188,27 +25857,49 @@ class cuda_backend final : public backend {
  #endif
              w.x16_scale = w.take((size_t) batch_max_);
              const size_t x16_floats = (size_t) batch_max_ * ((x16_max_in + 1u) / 2u);
@@ -5971,7 +5974,7 @@ index aa315bad..72ef88bd 100644
                  w.ar_dma_d             = reinterpret_cast<uint2 *>(w.take(dma_f4 * 2u));
                  w.ar_dma_d1            = reinterpret_cast<uint2 *>(w.take(dma_f4_1 * 2u));
                  w.ar_dma_sc_d          = w.take(dma_blks);
-@@ -24232,7 +25923,7 @@ class cuda_backend final : public backend {
+@@ -24229,7 +25920,7 @@ class cuda_backend final : public backend {
                      host_pinned_allocs_.push_back(d.h_ar_sc_out1);
                  }
              }
@@ -5980,7 +5983,7 @@ index aa315bad..72ef88bd 100644
                  const size_t lsz = (size_t) kVerifyWindow * (size_t) d.sh.v_n;
                  w.logits      = w.take(lsz);
                  w.part_max    = w.take(256);
-@@ -24273,7 +25964,7 @@ class cuda_backend final : public backend {
+@@ -24270,7 +25961,7 @@ class cuda_backend final : public backend {
                  }
              }
  #if !defined(MAYA_USE_SYCL)
@@ -5989,7 +5992,7 @@ index aa315bad..72ef88bd 100644
                  NCCK(cudaHostAlloc(&d.h_nuc_max, (size_t) kVerifyWindow * sizeof(float), tp_mapped_flags));
                  NCCK(cudaHostAlloc(&d.h_nuc_nf, (size_t) kVerifyWindow * sizeof(uint32_t), tp_mapped_flags));
                  NCCK(cudaHostAlloc(&d.h_nuc_q40, (size_t) kVerifyWindow * sizeof(uint64_t), tp_mapped_flags));
-@@ -24346,10 +26037,115 @@ class cuda_backend final : public backend {
+@@ -24343,10 +26034,115 @@ class cuda_backend final : public backend {
              }
  #endif
          }
@@ -6106,7 +6109,7 @@ index aa315bad..72ef88bd 100644
              bool p2p_can = p2p_ok;
              std::vector<std::pair<int, int>> ar_newly_enabled;
              auto disable_ar_enabled = [&]() {
-@@ -25507,9 +27303,25 @@ class cuda_backend final : public backend {
+@@ -25489,9 +27285,25 @@ class cuda_backend final : public backend {
              desc += ar_p2p_ ? (ar_buf_.p2p_push ? ", P2P-push" : ", P2P") : ", host-AR";
              if (ar_p2p_vmm_) { desc += "-vmm"; }
              desc += ar_f16_ ? "-f16)" : "-f32)";
@@ -6133,7 +6136,7 @@ index aa315bad..72ef88bd 100644
              }
  #if defined(MAYA_USE_SYCL)
              desc += " [" + ::maya::sycl_compat::nc::gemm_product_line() + "]";
-@@ -25540,7 +27352,7 @@ class cuda_backend final : public backend {
+@@ -25522,7 +27334,7 @@ class cuda_backend final : public backend {
              desc += "]";
              if (mtp_) { desc += " +MTP"; }
              if (kv_auto_ || kv_stream_on_) {
@@ -6142,7 +6145,7 @@ index aa315bad..72ef88bd 100644
              }
              info_.description = desc;
          } else {
-@@ -25594,7 +27406,8 @@ class cuda_backend final : public backend {
+@@ -25576,7 +27388,8 @@ class cuda_backend final : public backend {
                  if (!devs_.empty() && devs_[0].sdma_slots > 0) { desc += ", sdma-stage"; }
  #endif
                  if (exp_ssd_cnt > 0) {
@@ -6152,7 +6155,7 @@ index aa315bad..72ef88bd 100644
                  }
                  desc += "]";
              }
-@@ -25605,7 +27418,7 @@ class cuda_backend final : public backend {
+@@ -25587,7 +27400,7 @@ class cuda_backend final : public backend {
              if (kv_auto_ || kv_stream_on_) {
                  std::string ktag = " [kv: " + kv_str_;
                  if (kv_stream_on_) {
@@ -6161,7 +6164,7 @@ index aa315bad..72ef88bd 100644
                  }
                  ktag += "]";
                  desc += ktag;
-@@ -25621,6 +27434,9 @@ class cuda_backend final : public backend {
+@@ -25603,6 +27416,9 @@ class cuda_backend final : public backend {
              info_.preferred_prefill_chunk = batch_max_;
          }
  #endif
@@ -6171,7 +6174,7 @@ index aa315bad..72ef88bd 100644
          mem_.weights = total_model_bytes;
          const uint64_t state_per = (uint64_t) gdp_count_ *
                                     (uint64_t) (3 * (int64_t) hp.gdp_channels() + G_ * Vh_ * K_) * sizeof(float) +
-@@ -25631,11 +27447,41 @@ class cuda_backend final : public backend {
+@@ -25613,11 +27429,41 @@ class cuda_backend final : public backend {
                           : (uint64_t) (kv_row_bytes(kv_mode_, D_) + kv_row_bytes(kv_mode_, Vd_) +
                                         kv_row_bytes(idx_kv_mode(), Id_));
          mem_.kv_per_input = (uint64_t) (sparse_count_ * (uint32_t) tp_n_ + (mtp_ ? 1u : 0u)) * eff_kv_per_layer_tok;
@@ -6214,7 +6217,7 @@ index aa315bad..72ef88bd 100644
                  for (const auto & lv : layers_tp_) {
                      if (lv.empty() || lv[0].ffn != ffn_kind::moe) { continue; }
                      for (const auto & l : lv) {
-@@ -25764,10 +27610,14 @@ class cuda_backend final : public backend {
+@@ -25746,10 +27592,14 @@ class cuda_backend final : public backend {
              }
          }
          load_stage_.release();
@@ -6222,15 +6225,15 @@ index aa315bad..72ef88bd 100644
      }
  
      ~cuda_backend() override {
--        if (mixed_helper_ && !profile_path_.empty() && counters_.expert_lookups > 0) {
+-        if (mixed_helper_ && !profile_path_.empty() && counters_.expert_lookups > 0 &&
 +        if (ts_on_ && mixed_helper_) { ts_print_window(); }   // (MAYA_NC_TIER_STATS: the last window)
 +        ssd_pf_rd_.stop();   // (MAYA_NC_SSD_PREFETCH: no ring write after this)
 +        ssd_keep_warm_.stop();   // (MAYA_NC_SSD_KEEP_WARM: no read of the files after this)
-+        if (mixed_helper_ && !profile_path_.empty() && mixed_lookups_ > 0) {
++        if (mixed_helper_ && !profile_path_.empty() && mixed_lookups_ > 0 &&
+             env_flag("MAYA_NC_PROFILE_READONLY") != 1) {
              save_expert_profile();
          } else if (any_offload_ && !mixed_helper_ && !profile_path_.empty() &&
-                    env_flag("MAYA_NC_PROFILE_READONLY") != 1) {
-@@ -25908,6 +27758,13 @@ class cuda_backend final : public backend {
+@@ -25891,6 +27741,13 @@ class cuda_backend final : public backend {
          for (auto & s : seqs_) {
              if (s) { free_seq(*s); }
          }
@@ -6244,7 +6247,7 @@ index aa315bad..72ef88bd 100644
          for (DevCtx & d : devs_) {
              cudaSetDevice(d.runtime);
              for (int i = 0; i < 2; ++i) {
-@@ -25916,6 +27773,9 @@ class cuda_backend final : public backend {
+@@ -25899,6 +27756,9 @@ class cuda_backend final : public backend {
              }
              if (d.stream) { cudaStreamDestroy(d.stream); d.stream = nullptr; }
              if (d.ar_stream) { cudaStreamDestroy(d.ar_stream); d.ar_stream = nullptr; }
@@ -6254,7 +6257,7 @@ index aa315bad..72ef88bd 100644
              if (d.ev_ar_start) { cudaEventDestroy(d.ev_ar_start); d.ev_ar_start = nullptr; }
              if (d.ev_ar_rt_start) { cudaEventDestroy(d.ev_ar_rt_start); d.ev_ar_rt_start = nullptr; }
              if (d.ev_ar_ffn_start) { cudaEventDestroy(d.ev_ar_ffn_start); d.ev_ar_ffn_start = nullptr; }
-@@ -26028,7 +27888,8 @@ class cuda_backend final : public backend {
+@@ -26011,7 +27871,8 @@ class cuda_backend final : public backend {
                  r.sequences += (uint64_t) n * (rb_kv + rb_i);
                  if (kv_stream_on_) {
                      const uint64_t nv = (uint64_t) std::min<int64_t>(n, kv_res_);
@@ -6264,7 +6267,7 @@ index aa315bad..72ef88bd 100644
                      seq_ram  += (uint64_t) n * rb_kv + (kv_idx_host_ ? (uint64_t) n * rb_i : 0ull);
                  } else {
                      seq_vram += (uint64_t) n * (rb_kv + rb_i);
-@@ -26057,7 +27918,7 @@ class cuda_backend final : public backend {
+@@ -26040,7 +27901,7 @@ class cuda_backend final : public backend {
          const uint64_t kv_full_kv_b = kv_buf_bytes_for((int64_t) n_ctx_, D_) + kv_buf_bytes_for((int64_t) n_ctx_, Vd_);
          const uint64_t kv_res_kv_b  = kv_stream_on_ ? (kv_buf_bytes_for(kv_res_, D_) + kv_buf_bytes_for(kv_res_, Vd_)) : kv_full_kv_b;
          const uint64_t kv_idx_b     = idx_buf_bytes_for((int64_t) n_ctx_);
@@ -6273,7 +6276,7 @@ index aa315bad..72ef88bd 100644
          const uint64_t kv_ram_layer_b = (kv_stream_on_ ? kv_full_kv_b : 0ull) + (kv_idx_host_ ? kv_idx_b : 0ull);
          for (size_t di = 0; di < devs_.size(); ++di) {
              const DevCtx & d = devs_[di];
-@@ -26082,16 +27943,18 @@ class cuda_backend final : public backend {
+@@ -26065,16 +27926,18 @@ class cuda_backend final : public backend {
              uint64_t kv_ram_b = 0;
              int64_t slots = 0;
              int la = 0, lb = 0;
@@ -6294,7 +6297,7 @@ index aa315bad..72ef88bd 100644
              } else {
                  uint32_t n_sp_di = 0, n_gdp_di = 0;
                  bool has_l = false;
-@@ -26187,111 +28050,7 @@ class cuda_backend final : public backend {
+@@ -26170,111 +28033,7 @@ class cuda_backend final : public backend {
      }
      void seq_free(int32_t seq) override {
          need(seq);
@@ -6407,7 +6410,7 @@ index aa315bad..72ef88bd 100644
          free_seq(*seqs_[(size_t) seq]);
          seqs_[(size_t) seq].reset();
          live_.erase(std::find(live_.begin(), live_.end(), seq));
-@@ -26313,6 +28072,7 @@ class cuda_backend final : public backend {
+@@ -26296,6 +28055,7 @@ class cuda_backend final : public backend {
          for (auto & kv : s.mtp_kv_tp) { kv.n = 0; }
          s.mtp_pend_toks.clear();
          s.mtp_pend_from_pos0 = false;
@@ -6415,7 +6418,7 @@ index aa315bad..72ef88bd 100644
          if (tp_) {
              for (int di = 0; di < (int) s.last_h_tp.size(); ++di) {
                  if (s.last_h_tp[(size_t) di]) {
-@@ -26335,6 +28095,7 @@ class cuda_backend final : public backend {
+@@ -26318,6 +28078,7 @@ class cuda_backend final : public backend {
          if (&a == &b) { return; }
          b.len = a.len;
          b.kv_mode = a.kv_mode;
@@ -6423,7 +6426,7 @@ index aa315bad..72ef88bd 100644
          for (size_t i = 0; i < a.gdp.size(); ++i) {
              const auto & ga = a.gdp[i];
              auto & gb = b.gdp[i];
-@@ -26356,7 +28117,12 @@ class cuda_backend final : public backend {
+@@ -26339,7 +28100,12 @@ class cuda_backend final : public backend {
                  NCCK(cudaDeviceSynchronize());
                  std::memcpy(kb.h_k, ka.h_k, (size_t) n_rows * rb_k);
                  std::memcpy(kb.h_v, ka.h_v, (size_t) n_rows * rb_v);
@@ -6437,7 +6440,7 @@ index aa315bad..72ef88bd 100644
                      std::memcpy(kb.h_idx_k, ka.h_idx_k, (size_t) n_rows * rb_i);
                  } else {
                      NCCK(cudaMemcpy(kb.idx_k, ka.idx_k, (size_t) n_rows * rb_i, cudaMemcpyDeviceToDevice));
-@@ -26397,6 +28163,7 @@ class cuda_backend final : public backend {
+@@ -26380,6 +28146,7 @@ class cuda_backend final : public backend {
  
      append_result append(int32_t seq, const seq_input & in, const append_options & opt) override {
          need(seq);
@@ -6445,7 +6448,7 @@ index aa315bad..72ef88bd 100644
          SeqGpu & st = *seqs_[(size_t) seq];
          if (in.n < 0) { throw error("append: a negative input count"); }
          if (in.tokens && in.embd) { throw error("append: both tokens and embeddings given"); }
-@@ -26425,12 +28192,31 @@ class cuda_backend final : public backend {
+@@ -26408,12 +28175,31 @@ class cuda_backend final : public backend {
          if (opt.verify_window && (in.n < 2 || in.n > kVerifyWindow)) {
              throw error("append: invalid verify_window size");
          }
@@ -6478,7 +6481,7 @@ index aa315bad..72ef88bd 100644
          }
  #if defined(MAYA_USE_HIP)
          if (devs_.size() == 1 && devs_[0].uma_direct && batch_max_ > step &&
-@@ -26457,6 +28243,11 @@ class cuda_backend final : public backend {
+@@ -26440,6 +28226,11 @@ class cuda_backend final : public backend {
                                 opt.top_k <= top_nucleus::kMax && opt.logits != logits_mode::none && in.n <= kVerifyWindow);
          if (opt.nucleus_out) { opt.nucleus_out->clear(); }
          if (opt.top_out) { opt.top_out->clear(); }
@@ -6490,7 +6493,7 @@ index aa315bad..72ef88bd 100644
          while (done < in.n) {
              int64_t end = std::min(in.n, done + step);
              if (si < opt.snap_at.size()) { end = std::min(end, opt.snap_at[si] - len0); }
-@@ -26467,6 +28258,29 @@ class cuda_backend final : public backend {
+@@ -26450,6 +28241,29 @@ class cuda_backend final : public backend {
              const bool last_chunk = end == in.n;
              int64_t cur = done;
              while (cur < end) {
@@ -6520,7 +6523,7 @@ index aa315bad..72ef88bd 100644
                  const int64_t tb = std::min<int64_t>(end - cur, batch_max_);
                  const bool sub_last = last_chunk && (cur + tb == end);
                  const logits_mode sub_mode =
-@@ -26522,6 +28336,14 @@ class cuda_backend final : public backend {
+@@ -26505,6 +28319,14 @@ class cuda_backend final : public backend {
              if (opt.progress && !opt.progress(done, in.n)) { break; }
          }
          r.n_done = done;
@@ -6535,22 +6538,22 @@ index aa315bad..72ef88bd 100644
          const bool got_fast = (opt.nucleus_out && !opt.nucleus_out->empty()) || (opt.top_out && !opt.top_out->empty());
          if (done == in.n && !want_argmax && !got_fast && opt.logits_out && opt.logits != logits_mode::none) {
              opt.logits_out->swap(rows_);
-@@ -26557,9 +28379,11 @@ class cuda_backend final : public backend {
+@@ -26540,9 +28362,11 @@ class cuda_backend final : public backend {
                                       v.s_bytes, cudaMemcpyDeviceToDevice, s));
              }
              if (mtp_ && tp_) {
--                NCCK(cudaMemcpyAsync(st.last_h_tp[di], vw_last_h_tp_[di] + (size_t) keep_idx * (size_t) E_,
+-                NCCK(cudaMemcpyAsync(st.last_h_tp[di], verify_hidden(st, di) + (size_t) keep_idx * (size_t) E_,
 -                                     (size_t) E_ * sizeof(float), cudaMemcpyDeviceToDevice, s));
 -                truncate_kv_st(st.mtp_kv_tp[di], std::max<int64_t>(0, keep_len - 1), st.kv_mode, s);
 +                if ((int) di < tp_n_) {
-+                    NCCK(cudaMemcpyAsync(st.last_h_tp[di], vw_last_h_tp_[di] + (size_t) keep_idx * (size_t) E_,
++                    NCCK(cudaMemcpyAsync(st.last_h_tp[di], verify_hidden(st, di) + (size_t) keep_idx * (size_t) E_,
 +                                         (size_t) E_ * sizeof(float), cudaMemcpyDeviceToDevice, s));
 +                    truncate_kv_st(st.mtp_kv_tp[di], std::max<int64_t>(0, keep_len - 1), st.kv_mode, s);
 +                }
              } else if (mtp_ && di == 0) {
-                 NCCK(cudaMemcpyAsync(st.last_h, vw_last_h_ + (size_t) keep_idx * (size_t) E_,
+                 NCCK(cudaMemcpyAsync(st.last_h, verify_hidden(st) + (size_t) keep_idx * (size_t) E_,
                                       (size_t) E_ * sizeof(float), cudaMemcpyDeviceToDevice, s));
-@@ -26656,6 +28480,24 @@ class cuda_backend final : public backend {
+@@ -26639,6 +28463,24 @@ class cuda_backend final : public backend {
          }
          serialize_seq(st, out);
      }
@@ -6575,7 +6578,7 @@ index aa315bad..72ef88bd 100644
      void seq_read(int32_t seq, const uint8_t * data, size_t n) override {
          need(seq);
          drain_mixed_helper_if_needed();
-@@ -26695,6 +28537,7 @@ class cuda_backend final : public backend {
+@@ -26678,6 +28520,7 @@ class cuda_backend final : public backend {
          if (!mtp_ || n_max <= 0) { return 0; }
          SeqGpu & st = *seqs_[(size_t) seq];
          if (st.len <= 0) { throw error("draft: sequence is empty"); }
@@ -6583,7 +6586,7 @@ index aa315bad..72ef88bd 100644
          if (last < 0 || (uint32_t) last >= info_.n_vocab) {
              throw error("draft: token " + std::to_string(last) + " is outside the vocabulary");
          }
-@@ -26825,6 +28668,7 @@ class cuda_backend final : public backend {
+@@ -26808,6 +28651,7 @@ class cuda_backend final : public backend {
          if (last < 0 || (uint32_t) last >= info_.n_vocab) {
              throw error("draft_row: token " + std::to_string(last) + " is outside the vocabulary");
          }
@@ -6591,7 +6594,7 @@ index aa315bad..72ef88bd 100644
          if (tp_) {
              if (first) {
                  flush_mtp_tp(st);
-@@ -26884,6 +28728,7 @@ class cuda_backend final : public backend {
+@@ -26867,6 +28711,7 @@ class cuda_backend final : public backend {
          if (last < 0 || (uint32_t) last >= info_.n_vocab) {
              throw error("draft_nucleus: token " + std::to_string(last) + " is outside the vocabulary");
          }
@@ -6599,7 +6602,7 @@ index aa315bad..72ef88bd 100644
          if (tp_) {
              int32_t best = -1;
              if (first && !st.mtp_pend_toks.empty() && !st.mtp_pend_from_pos0 &&
-@@ -27001,7 +28846,14 @@ class cuda_backend final : public backend {
+@@ -26984,7 +28829,14 @@ class cuda_backend final : public backend {
              int di = 0;
              uint8_t * k = nullptr, * v = nullptr, * idx_k = nullptr;
              uint8_t * h_k = nullptr, * h_v = nullptr, * hd_k = nullptr, * hd_v = nullptr, * h_idx_k = nullptr;
@@ -6614,7 +6617,7 @@ index aa315bad..72ef88bd 100644
          };
          std::vector<GdpSt> gdp;
          std::vector<KvSt> kv;
-@@ -27016,6 +28868,12 @@ class cuda_backend final : public backend {
+@@ -26999,6 +28851,12 @@ class cuda_backend final : public backend {
          bool    vw_active = false;
          int64_t vw_len0 = 0;
          int64_t vw_n = 0;
@@ -6627,7 +6630,7 @@ index aa315bad..72ef88bd 100644
      };
      struct VwGdp {
          int     di = 0;
-@@ -27031,10 +28889,20 @@ class cuda_backend final : public backend {
+@@ -27018,10 +28876,20 @@ class cuda_backend final : public backend {
      static size_t kv_row_bytes(int mode, int64_t dim) {
          if (mode == 0) { return (size_t) dim * sizeof(float); }
          if (mode == 1) { return (size_t) dim * sizeof(uint16_t); }
@@ -6649,7 +6652,7 @@ index aa315bad..72ef88bd 100644
      uint64_t kv_buf_bytes_for(int64_t cap_rows, int64_t dim) const {
          if (cap_rows <= 0) { return 0; }
          if (kv_auto_) {
-@@ -27045,6 +28913,10 @@ class cuda_backend final : public backend {
+@@ -27032,6 +28900,10 @@ class cuda_backend final : public backend {
          }
          return kv_stream_mul_sat((uint64_t) cap_rows, (uint64_t) kv_row_bytes(kv_mode_, dim));
      }
@@ -6660,7 +6663,7 @@ index aa315bad..72ef88bd 100644
      uint64_t idx_buf_bytes_for(int64_t cap_rows) const {
          if (cap_rows <= 0) { return 0; }
          return kv_stream_mul_sat((uint64_t) cap_rows, (uint64_t) kv_row_bytes(idx_kv_mode(), Id_));
-@@ -27075,6 +28947,7 @@ class cuda_backend final : public backend {
+@@ -27062,6 +28934,7 @@ class cuda_backend final : public backend {
      uint64_t uma_direct_bytes_ = 0;
      int      batch_max_ = kBatchMax;
      int      idx_batch_max_ = 1;
@@ -6668,7 +6671,7 @@ index aa315bad..72ef88bd 100644
      int      gdp_wy_mode_ = 1;
      int      gdp_wy_wave_ = kGdpWyWaveChunks;
      int      gdp_wy_wave_ovr_ = -1;
-@@ -27116,6 +28989,34 @@ class cuda_backend final : public backend {
+@@ -27103,6 +28976,34 @@ class cuda_backend final : public backend {
      uint64_t exp_swaps_ = 0;
      std::vector<uint32_t> h_exp_counts_tmp_;
      std::vector<void *> host_pinned_allocs_;
@@ -6703,7 +6706,7 @@ index aa315bad..72ef88bd 100644
      std::vector<void *> plain_ram_allocs_;
      std::vector<int32_t> h_rids_;
  #if defined(MAYA_USE_HIP)
-@@ -27129,17 +29030,79 @@ class cuda_backend final : public backend {
+@@ -27116,17 +29017,79 @@ class cuda_backend final : public backend {
      bool hot_swap_ = false;
      bool repeatable_ = false;
      int wave_pair_cap_ = 2048;
@@ -6783,7 +6786,7 @@ index aa315bad..72ef88bd 100644
      std::string kv_str_;
      std::vector<DevCtx> devs_;
      std::vector<LayerGpu> layers_;
-@@ -27190,10 +29153,204 @@ class cuda_backend final : public backend {
+@@ -27177,10 +29140,204 @@ class cuda_backend final : public backend {
      }
  #endif
      int tp_n_ = 1;
@@ -6988,7 +6991,7 @@ index aa315bad..72ef88bd 100644
      bool mixed_zerocopy_ = false;
      bool mixed_lead_zerocopy_ = false;
      bool mixed_decode_helper_all_ = false;
-@@ -27210,6 +29367,46 @@ class cuda_backend final : public backend {
+@@ -27197,6 +29354,46 @@ class cuda_backend final : public backend {
          cudaGraphExec_t lead_exec   = nullptr;
          cudaGraphExec_t helper_exec = nullptr;
      };
@@ -7035,7 +7038,7 @@ index aa315bad..72ef88bd 100644
  #if defined(MAYA_USE_HIP)
      bool moe_wmma_enabled_ = true;
      int  bf16_gemv_mode_   = 2;  // 0=base 2r/4r, 1=coop sw4 (__ldg), 2=coop sw4 + 128-bit NT (default)
-@@ -27219,8 +29416,174 @@ class cuda_backend final : public backend {
+@@ -27206,8 +29403,174 @@ class cuda_backend final : public backend {
      int  exch_slot_ = 0;
      uint64_t rebalance_tokens_ = 0;
      uint64_t rebalance_every_ = 512;
@@ -7210,7 +7213,7 @@ index aa315bad..72ef88bd 100644
      std::vector<std::vector<uint64_t>> loaded_profile_hits_;
      struct HelperExchSlot {
          uint32_t * h_req = nullptr;  // packed [T*L floats | T*k int32 | T*k floats]
-@@ -27229,8 +29592,21 @@ class cuda_backend final : public backend {
+@@ -27216,8 +29579,21 @@ class cuda_backend final : public backend {
          float *    d_helper_out = nullptr;
          uint32_t * d_lead_req = nullptr;
          float *    d_lead_out = nullptr;
@@ -7232,7 +7235,7 @@ index aa315bad..72ef88bd 100644
  
      // Cross-vendor CUDA/HIP POSIX SHM remote helper (lead side)
      bool                       rhelper_lead_       = false;
-@@ -27278,7 +29654,128 @@ class cuda_backend final : public backend {
+@@ -27265,7 +29641,128 @@ class cuda_backend final : public backend {
      std::vector<uint32_t>      rh_exp_score_;
      std::vector<uint32_t>      rh_last_seen_;
  
@@ -7361,7 +7364,7 @@ index aa315bad..72ef88bd 100644
          profile_path_ = nc_resolve_profile_path(std::getenv("MAYA_NC_PROFILE"),
                                                  m_.files().empty() ? std::string() : m_.files()[0]);
      }
-@@ -27304,11 +29801,13 @@ class cuda_backend final : public backend {
+@@ -27291,11 +29788,13 @@ class cuda_backend final : public backend {
          f.write(reinterpret_cast<const char *>(&hm), 4);
          std::vector<uint64_t> zeros(ne, 0);
          for (uint32_t il = 0; il < n_layer_; ++il) {
@@ -7377,7 +7380,7 @@ index aa315bad..72ef88bd 100644
              f.write(reinterpret_cast<const char *>(v.data()), (std::streamsize) ((size_t) ne * sizeof(uint64_t)));
          }
          f.flush();
-@@ -27318,8 +29817,10 @@ class cuda_backend final : public backend {
+@@ -27305,8 +29804,10 @@ class cuda_backend final : public backend {
              return;
          }
          f.close();
@@ -7390,7 +7393,7 @@ index aa315bad..72ef88bd 100644
      }
  
      // Saves NCEPROF1 expert profile for single-GPU offload using DS4_PROFILE_REFRESH's 80% recent / 20%
-@@ -27388,6 +29889,14 @@ class cuda_backend final : public backend {
+@@ -27375,6 +29876,14 @@ class cuda_backend final : public backend {
          std::rename(tmp.c_str(), profile_path_.c_str());
      }
  
@@ -7405,7 +7408,7 @@ index aa315bad..72ef88bd 100644
      void init_helper_exchange() {
          for (size_t di = 0; di < devs_.size(); ++di) {
              cudaSetDevice(devs_[di].runtime);
-@@ -27426,6 +29935,16 @@ class cuda_backend final : public backend {
+@@ -27413,6 +29922,16 @@ class cuda_backend final : public backend {
                  slot.d_lead_out = nullptr;
              }
          }
@@ -7422,7 +7425,7 @@ index aa315bad..72ef88bd 100644
          if (mixed_zerocopy_) {
              cudaSetDevice(devs_[(size_t) helper_di_].runtime);
              if (cudaHostGetDevicePointer(&slot.d_helper_req, slot.h_req, 0) != cudaSuccess ||
-@@ -27493,6 +30012,237 @@ class cuda_backend final : public backend {
+@@ -27480,6 +29999,237 @@ class cuda_backend final : public backend {
  #endif
      }
  
@@ -7660,7 +7663,7 @@ index aa315bad..72ef88bd 100644
      void drain_mixed_helper_if_needed() {
          if (mixed_graph_dirty_helper_ && helper_di_ >= 0) {
              cudaSetDevice(devs_[(size_t) helper_di_].runtime);
-@@ -27502,33 +30252,142 @@ class cuda_backend final : public backend {
+@@ -27489,33 +30239,142 @@ class cuda_backend final : public backend {
          }
      }
  
@@ -7825,7 +7828,7 @@ index aa315bad..72ef88bd 100644
          const uint64_t thresh = force_boundary ? std::min<uint64_t>(64, rebalance_every_) : rebalance_every_;
          if (rebalance_tokens_ < thresh) { return; }
          rebalance_tokens_ = 0;
-@@ -27564,20 +30423,20 @@ class cuda_backend final : public backend {
+@@ -27551,20 +30410,20 @@ class cuda_backend final : public backend {
                  if (!lead_up_slot || !lead_dn_slot || !helper_up_slot || !helper_dn_slot) { break; }
  
                  cudaSetDevice(devs_[(size_t) l.di].runtime);
@@ -7854,7 +7857,7 @@ index aa315bad..72ef88bd 100644
                      l.helper_up_ptrs_h[cold_e] = helper_up_slot;
                      l.helper_dn_ptrs_h[cold_e] = helper_dn_slot;
                  }
-@@ -27608,8 +30467,8 @@ class cuda_backend final : public backend {
+@@ -27595,8 +30454,8 @@ class cuda_backend final : public backend {
              }
              for (float & s : l.exp_score) { s *= 0.95f; }
          };
@@ -7865,7 +7868,7 @@ index aa315bad..72ef88bd 100644
      }
      std::vector<double> tp_w_;
      TpArBuf ar_buf_{};
-@@ -27828,6 +30687,17 @@ class cuda_backend final : public backend {
+@@ -27815,6 +30674,17 @@ class cuda_backend final : public backend {
      };
      LoadStageBuf load_stage_;
      std::vector<std::unique_ptr<tiers::DirectFile>> m_files_, mtp_files_;
@@ -7883,7 +7886,7 @@ index aa315bad..72ef88bd 100644
  
      void open_direct_files() {
          if (!m_files_.empty()) { return; }
-@@ -27990,11 +30860,24 @@ class cuda_backend final : public backend {
+@@ -27977,11 +30847,24 @@ class cuda_backend final : public backend {
      std::vector<uint8_t> moe_is_staged_;
      std::vector<int32_t> moe_ram_cnts_;
      bool   last_step_warmup_ = false;
@@ -7908,7 +7911,7 @@ index aa315bad..72ef88bd 100644
      uint64_t flow_moe_calls_ = 0, flow_vram_exps_ = 0, flow_cpu_exps_ = 0, flow_staged_exps_ = 0, flow_skipped_exps_ = 0;
      std::vector<int> layer_dev_;
      std::vector<int32_t> live_;
-@@ -28246,6 +31129,7 @@ class cuda_backend final : public backend {
+@@ -28233,6 +31116,7 @@ class cuda_backend final : public backend {
              token_embd_ = mat(m_.token_embd);
          }
          output_ = mat_packed(m_.output);
@@ -7916,7 +7919,7 @@ index aa315bad..72ef88bd 100644
          output_norm_ = float_view(*m_.output_norm, di, uploaded);
          hc_head_read_ = float_view(*m_.hc_head_read, di, uploaded);
          if (mtp_) {
-@@ -28262,7 +31146,1400 @@ class cuda_backend final : public backend {
+@@ -28249,7 +31133,1400 @@ class cuda_backend final : public backend {
          }
      }
  
@@ -9317,7 +9320,7 @@ index aa315bad..72ef88bd 100644
          if (!kv_stream_on_ || kv_res_ <= 0 || keep_len >= old_len || keep_len <= 0) { return; }
          const int64_t old_lo = (old_len > kv_res_) ? (old_len - kv_res_) : 0;
          const int64_t new_lo = (keep_len > kv_res_) ? (keep_len - kv_res_) : 0;
-@@ -28299,7 +32576,8 @@ class cuda_backend final : public backend {
+@@ -28286,7 +32563,8 @@ class cuda_backend final : public backend {
              NCCK(cudaMalloc(&d_tmp, (size_t) tmp_rows * rb_q8));
              try {
                  const uint8_t * src_base = kv_stream_on_ ? hd_buf : vram_buf;
@@ -9327,7 +9330,7 @@ index aa315bad..72ef88bd 100644
                      const int cnt = (int) std::min<int64_t>(kChunk, n_rows - r0);
                      const __half * src_h = reinterpret_cast<const __half *>(src_base) + (size_t) r0 * (size_t) dim;
                      kv_convert_f16_to_q8_kernel<<<dim3((unsigned) (dim >> 5), (unsigned) cnt, 1u), 32, 0, st>>>(
-@@ -28349,7 +32627,7 @@ class cuda_backend final : public backend {
+@@ -28336,7 +32614,7 @@ class cuda_backend final : public backend {
          }
          s.kv_mode = 2;
          std::fprintf(stderr,
@@ -9336,7 +9339,7 @@ index aa315bad..72ef88bd 100644
                       (long long) s.len, (long long) kv_switch_);
      }
  
-@@ -28359,6 +32637,307 @@ class cuda_backend final : public backend {
+@@ -28346,6 +32624,307 @@ class cuda_backend final : public backend {
          }
      }
  
@@ -9644,7 +9647,7 @@ index aa315bad..72ef88bd 100644
      void alloc_seq(SeqGpu & s) {
          s.kv_mode = kv_auto_ ? 1 : kv_mode_;
          s.gdp.resize((size_t) gdp_count_ * (size_t) tp_n_);
-@@ -28369,9 +32948,26 @@ class cuda_backend final : public backend {
+@@ -28356,9 +32935,26 @@ class cuda_backend final : public backend {
          const size_t ib = (size_t) idx_buf_bytes_for(n_ctx_);
          const size_t hkb = kv_stream_on_ ? (size_t) kv_buf_bytes_for(n_ctx_, D_) : 0u;
          const size_t hvb = kv_stream_on_ ? (size_t) kv_buf_bytes_for(n_ctx_, Vd_) : 0u;
@@ -9672,7 +9675,7 @@ index aa315bad..72ef88bd 100644
              cudaSetDevice(devs_[(size_t) di].runtime);
              NCCK(cudaMalloc(&kv.k, kb ? kb : 1u));
              NCCK(cudaMalloc(&kv.v, vb ? vb : 1u));
-@@ -28382,7 +32978,13 @@ class cuda_backend final : public backend {
+@@ -28369,7 +32965,13 @@ class cuda_backend final : public backend {
  #else
              const unsigned int kv_host_flags = cudaHostAllocMapped | cudaHostAllocPortable;
  #endif
@@ -9687,7 +9690,7 @@ index aa315bad..72ef88bd 100644
                  NCCK(cudaHostAlloc(&kv.h_k, hkb ? hkb : 1u, kv_host_flags));
                  NCCK(cudaHostAlloc(&kv.h_v, hvb ? hvb : 1u, kv_host_flags));
                  NCCK(cudaHostGetDevicePointer(&kv.hd_k, kv.h_k, 0));
-@@ -28390,7 +32992,25 @@ class cuda_backend final : public backend {
+@@ -28377,7 +32979,25 @@ class cuda_backend final : public backend {
                  if (hkb) { std::memset(kv.h_k, 0, hkb); }
                  if (hvb) { std::memset(kv.h_v, 0, hvb); }
              }
@@ -9714,7 +9717,7 @@ index aa315bad..72ef88bd 100644
                  NCCK(cudaHostAlloc(&kv.h_idx_k, ib ? ib : 1u, kv_host_flags));
                  NCCK(cudaHostGetDevicePointer(&kv.idx_k, kv.h_idx_k, 0));
                  if (ib) { std::memset(kv.h_idx_k, 0, ib); }
-@@ -28417,7 +33037,8 @@ class cuda_backend final : public backend {
+@@ -28404,7 +33024,8 @@ class cuda_backend final : public backend {
                          NCCK(cudaMalloc(&g.s, s_bytes));
                          NCCK(cudaMemset(g.s, 0, s_bytes));
                      } else {
@@ -9724,16 +9727,16 @@ index aa315bad..72ef88bd 100644
                      }
                  }
              }
-@@ -28451,7 +33072,7 @@ class cuda_backend final : public backend {
+@@ -28438,7 +33059,7 @@ class cuda_backend final : public backend {
                  s.prev_h_tp.assign((size_t) tp_n_, nullptr);
                  s.draft_h_tp.assign((size_t) tp_n_, nullptr);
                  for (int di = 0; di < tp_n_; ++di) {
 -                    alloc_kv_one(s.mtp_kv_tp[(size_t) di], di);
 +                    alloc_kv_one(s.mtp_kv_tp[(size_t) di], di, &s.mtp_kv_tp[0]);
                      cudaSetDevice(devs_[(size_t) di].runtime);
-                     NCCK(cudaMalloc(&s.last_h_tp[(size_t) di], hb));
+                     NCCK(cudaMalloc(&s.last_h_tp[(size_t) di], (1 + kVerifyWindow) * hb));
                      NCCK(cudaMalloc(&s.prev_h_tp[(size_t) di], hb));
-@@ -28474,15 +33095,46 @@ class cuda_backend final : public backend {
+@@ -28461,15 +33082,46 @@ class cuda_backend final : public backend {
                  NCCK(cudaMemset(s.draft_h, 0, hb));
              }
          }
@@ -9781,7 +9784,7 @@ index aa315bad..72ef88bd 100644
                  cudaFreeHost(kv.h_idx_k);
                  kv.h_idx_k = nullptr;
                  kv.idx_k = nullptr;
-@@ -28519,6 +33171,7 @@ class cuda_backend final : public backend {
+@@ -28506,6 +33158,7 @@ class cuda_backend final : public backend {
          }
          s.gdp.clear();
          s.kv.clear();
@@ -9789,7 +9792,7 @@ index aa315bad..72ef88bd 100644
      }
  
      static constexpr uint32_t kGpuStateMagic   = 0x4753434Eu;  // "NCSG"
-@@ -28763,11 +33416,39 @@ class cuda_backend final : public backend {
+@@ -28750,11 +33403,39 @@ class cuda_backend final : public backend {
                  NCCK(cudaStreamSynchronize(0));
              }
          }
@@ -9829,7 +9832,7 @@ index aa315bad..72ef88bd 100644
          const int64_t len = st.len;
          if (len < 0 || len > n_ctx_) {
              throw error("sequence state: invalid sequence length");
-@@ -28785,21 +33466,19 @@ class cuda_backend final : public backend {
+@@ -28772,21 +33453,19 @@ class cuda_backend final : public backend {
              NCCK(cudaDeviceSynchronize());
          }
  
@@ -9864,7 +9867,7 @@ index aa315bad..72ef88bd 100644
              auto append_kv_one = [&](const SeqGpu::KvSt & kv, int64_t n_rows) {
                  if (kv.n < n_rows) {
                      throw error("sequence state: internal K/V length shorter than sequence");
-@@ -28811,33 +33490,15 @@ class cuda_backend final : public backend {
+@@ -28798,33 +33477,15 @@ class cuda_backend final : public backend {
                  cudaSetDevice(devs_[(size_t) kv.di].runtime);
                  u64((uint64_t) kb);
                  if (kb > 0) {
@@ -9901,7 +9904,7 @@ index aa315bad..72ef88bd 100644
                  }
              };
  
-@@ -28853,7 +33514,11 @@ class cuda_backend final : public backend {
+@@ -28840,7 +33501,11 @@ class cuda_backend final : public backend {
              u32(0u);
              u64((uint64_t) len);
  
@@ -9914,7 +9917,7 @@ index aa315bad..72ef88bd 100644
  
              for (uint32_t si = 0; si < sparse_count_; ++si) {
                  const SeqGpu::KvSt & kv = tp_ ? st.kv[(size_t) si * (size_t) tp_n_] : st.kv[(size_t) si];
-@@ -28866,17 +33531,11 @@ class cuda_backend final : public backend {
+@@ -28853,17 +33518,11 @@ class cuda_backend final : public backend {
              if (mtp_) {
                  const size_t lh_bytes = (size_t) E_ * sizeof(float);
                  u64((uint64_t) E_);
@@ -9933,7 +9936,7 @@ index aa315bad..72ef88bd 100644
          }
      }
  
-@@ -28913,6 +33572,20 @@ class cuda_backend final : public backend {
+@@ -28900,6 +33559,20 @@ class cuda_backend final : public backend {
              }
              if (kv_idx_host_) {
                  std::memcpy(kv.h_idx_k, src_i, ib);
@@ -9954,7 +9957,7 @@ index aa315bad..72ef88bd 100644
              } else {
                  NCCK(cudaMemcpy(kv.idx_k, src_i, ib, cudaMemcpyHostToDevice));
              }
-@@ -29035,11 +33708,24 @@ class cuda_backend final : public backend {
+@@ -29022,11 +33695,24 @@ class cuda_backend final : public backend {
          }
          if (off != n) { throw error("sequence state: trailing bytes"); }
  
@@ -9979,7 +9982,7 @@ index aa315bad..72ef88bd 100644
          upload_gdp_bytes(st, data, gdp_offs);
          for (uint32_t si = 0; si < sparse_count_; ++si) {
              const uint8_t * sk = data + kv_offs[(size_t) si].k;
-@@ -29083,9 +33769,139 @@ class cuda_backend final : public backend {
+@@ -29070,9 +33756,139 @@ class cuda_backend final : public backend {
      // ---- kernels (current device must be the workspace's device)
      static int grid_for(int n, int block) { return (n + block - 1) / block; }
  
@@ -10119,7 +10122,7 @@ index aa315bad..72ef88bd 100644
          const uint8_t * p = w.d + (expert >= 0 ? (uint64_t) expert * w.expert_stride : 0);
          const int       n_out = (int) w.n_out, n_in = (int) w.n_in;
          const int       blocks = grid_for(n_out, 8);
-@@ -29271,6 +34087,58 @@ class cuda_backend final : public backend {
+@@ -29258,6 +34074,58 @@ class cuda_backend final : public backend {
          NCCK(cudaGetLastError());
      }
  
@@ -10178,7 +10181,7 @@ index aa315bad..72ef88bd 100644
      void launch_gemm(Workspace & ws, const DevMat & w, const float * x, int x_stride, float * y, int y_stride,
                       int T, bool reuse_q = false, cudaStream_t st = 0, bool relu2 = false) {
          if (T <= 0 || w.n_out <= 0 || w.n_in <= 0) { return; }
-@@ -29280,6 +34148,12 @@ class cuda_backend final : public backend {
+@@ -29267,6 +34135,12 @@ class cuda_backend final : public backend {
          }
          const int n_out = (int) w.n_out, n_in = (int) w.n_in;
          if (!reuse_q) { ws.q8_x_src = nullptr; }
@@ -10191,7 +10194,7 @@ index aa315bad..72ef88bd 100644
          auto apply_relu2 = [&](float * dst, int rows) {
              if (!relu2) { return; }
              if (y_stride == n_out) {
-@@ -29560,6 +34434,12 @@ class cuda_backend final : public backend {
+@@ -29547,6 +34421,12 @@ class cuda_backend final : public backend {
              NCCK(cudaGetLastError());
              return;
          }
@@ -10204,7 +10207,7 @@ index aa315bad..72ef88bd 100644
  #endif
          if (w.type == T_F32 && T > 8) {
              const float * wf = reinterpret_cast<const float *>(w.d);
-@@ -29952,6 +34832,41 @@ class cuda_backend final : public backend {
+@@ -29939,6 +34819,41 @@ class cuda_backend final : public backend {
                             const DevMat * const * mats, float * const * ys, const int * y_strides, int n_proj,
                             cudaStream_t st = 0) {
          if (T <= 0 || T > 8 || n_proj <= 1 || n_proj > 6 || (n_in % 32) != 0) { return false; }
@@ -10246,7 +10249,7 @@ index aa315bad..72ef88bd 100644
          Q8MultiBatch mb{};
          mb.n_proj = n_proj;
          int cur_blk = 0;
-@@ -30042,7 +34957,12 @@ class cuda_backend final : public backend {
+@@ -30029,7 +34944,12 @@ class cuda_backend final : public backend {
      void launch_rmsnorm_bf16_gemm(Workspace & ws, const float * x, const float * nw, float * y_tmp,
                                    const DevMat & mat, float * out, int n_in, int n_out, int T, cudaStream_t st) {
  #if defined(MAYA_USE_HIP)
@@ -10260,7 +10263,7 @@ index aa315bad..72ef88bd 100644
              rmsnorm_kernel<<<T, 256, 0, st>>>(x, nw, y_tmp, n_in, rms_eps_, reinterpret_cast<uint16_t *>(ws.x16));
              NCCK(cudaGetLastError());
              ws.x16_is_bf16  = true;
-@@ -30495,7 +35415,7 @@ class cuda_backend final : public backend {
+@@ -30482,7 +35402,7 @@ class cuda_backend final : public backend {
  #if !defined(MAYA_USE_SYCL)
                      if (use_tc) {
                          gdp_wy_mat_tc_kernel<<<dim3((unsigned) nch, (unsigned) G_, 1u), 256, 0, st>>>(
@@ -10269,7 +10272,7 @@ index aa315bad..72ef88bd 100644
                          NCCK(cudaGetLastError());
                          gdp_wy_state_tc_kernel<<<dim3((unsigned) G_, (unsigned) grid_for((int) Vh_, 16), 1u), kGdpWyTcStateThreads, 0, st>>>(
                              w.gdp_wy, gs.s, o_w, (int) G_, (int) Vh_, Tw);
-@@ -30504,7 +35424,7 @@ class cuda_backend final : public backend {
+@@ -30491,7 +35411,7 @@ class cuda_backend final : public backend {
  #endif
                      {
                          gdp_wy_mat_fp32_kernel<<<dim3((unsigned) nch, (unsigned) G_, 1u), 256, 0, st>>>(
@@ -10278,7 +10281,7 @@ index aa315bad..72ef88bd 100644
                          NCCK(cudaGetLastError());
  #if !defined(MAYA_USE_SYCL)
  #if !defined(MAYA_USE_HIP)
-@@ -30532,7 +35452,7 @@ class cuda_backend final : public backend {
+@@ -30519,7 +35439,7 @@ class cuda_backend final : public backend {
  #if defined(MAYA_USE_HIP)
                  gdp_step_reg_batch_kernel<<<dim3((unsigned) G_, (unsigned) grid_for((int) Vh_, 16), 1u), 128, 0, st>>>(
                      w.conv, w.decay, w.beta, l.ssm_a, l.ssm_dt, gs.s, w.o_all, (int) G_, (int) Vh_, T,
@@ -10287,7 +10290,7 @@ index aa315bad..72ef88bd 100644
  #else
                  const unsigned gy = (Vh_ == 64) ? (T >= 32 ? 8u : 4u) : 1u;
  #if defined(MAYA_USE_SYCL)
-@@ -30548,7 +35468,7 @@ class cuda_backend final : public backend {
+@@ -30535,7 +35455,7 @@ class cuda_backend final : public backend {
                  }
                  gdp_step_reg_batch_kernel<<<dim3((unsigned) G_, gy, 1u), 256, 0, st>>>(
                      w.conv, w.decay, w.beta, l.ssm_a, l.ssm_dt, gs.s, w.o_all, (int) G_, (int) Vh_, T,
@@ -10296,7 +10299,7 @@ index aa315bad..72ef88bd 100644
  #endif
                  NCCK(cudaGetLastError());
              }
-@@ -30562,7 +35482,7 @@ class cuda_backend final : public backend {
+@@ -30549,7 +35469,7 @@ class cuda_backend final : public backend {
                  NCCK(cudaGetLastError());
                  gdp_step_kernel<<<(int) G_, 256, smem, st>>>(
                      w.conv, w.decay + (size_t) t * G_, w.beta + (size_t) t * (G_ * R_), l.ssm_a, l.ssm_dt, gs.s,
@@ -10305,7 +10308,7 @@ index aa315bad..72ef88bd 100644
                  NCCK(cudaGetLastError());
              }
          }
-@@ -30588,6 +35508,105 @@ class cuda_backend final : public backend {
+@@ -30575,6 +35495,105 @@ class cuda_backend final : public backend {
                      has_prepped_bf16(w, w.onorm, T, (int) GdpV_), st);
      }
  
@@ -10411,7 +10414,7 @@ index aa315bad..72ef88bd 100644
      void launch_moe_experts_core(const DevMat & up_m, const DevMat & dn_m,
                                   const uint8_t * const * up_tbl, const uint8_t * const * dn_tbl,
                                   Workspace & w, const float * latent_d, const int32_t * ids_d,
-@@ -30596,6 +35615,13 @@ class cuda_backend final : public backend {
+@@ -30583,6 +35602,13 @@ class cuda_backend final : public backend {
                                   volatile uint32_t * signal_flag = nullptr,
                                   const uint32_t * signal_seq = nullptr,
                                   bool skip_reduce = false) {
@@ -10425,7 +10428,7 @@ index aa315bad..72ef88bd 100644
  #if defined(MAYA_USE_HIP)
          const bool wmma_en = moe_wmma_enabled_;
  #else
-@@ -30628,6 +35654,12 @@ class cuda_backend final : public backend {
+@@ -30615,6 +35641,12 @@ class cuda_backend final : public backend {
                                : ((up_tbl != nullptr && !mixed_helper_) ? 2
                                   : (mixed_helper_ && mixed_grp_mtp != 0) ? 2 : 9);
          float * dn_slot_out = skip_reduce ? routed_out_d : w.buf_a;
@@ -10438,7 +10441,7 @@ index aa315bad..72ef88bd 100644
  #if !defined(MAYA_USE_HIP) && !defined(MAYA_USE_SYCL)
          const bool cuda_any_iq = (up_m.type != T_MXFP4 || dn_m.type != T_MXFP4);
          const bool cuda_wmma_dim_ok = cuda_any_iq ? ((L_ % 256) == 0 && (Fx_ % 256) == 0) : ((L_ % 32) == 0 && (Fx_ % 32) == 0);
-@@ -30971,27 +36003,324 @@ class cuda_backend final : public backend {
+@@ -30958,27 +35990,324 @@ class cuda_backend final : public backend {
      }
  
    private:
@@ -10773,7 +10776,7 @@ index aa315bad..72ef88bd 100644
              if (eid < 0 || (uint32_t) eid >= n_exp_ || l.exp_tier[(size_t) eid] != 2) { continue; }
              const int32_t sl = l.ssd_slot[(size_t) eid];
              if (sl >= 0 && d.ssd_slot_used[(size_t) sl] == d.ssd_calls) { continue; }
-@@ -30999,69 +36328,465 @@ class cuda_backend final : public backend {
+@@ -30986,69 +36315,465 @@ class cuda_backend final : public backend {
              if (sl >= 0) {
                  ++ssd_hits_;
                  d.ssd_slot_used[(size_t) sl] = d.ssd_calls;
@@ -11288,7 +11291,7 @@ index aa315bad..72ef88bd 100644
      bool layer_can_flag_sync(const LayerGpu & l, int T) const {
          if (!mixed_flag_sync_ || T <= 0 || T > 8 || l.di != 0 || l.exch_idx < 0) { return false; }
          const HelperExchSlot & ex = exch_[(size_t) l.exch_idx];
-@@ -31119,7 +36844,7 @@ class cuda_backend final : public backend {
+@@ -31106,7 +36831,7 @@ class cuda_backend final : public backend {
  
      void dispatch_moe_router_and_helper(LayerGpu & l, Workspace & w, int T, int slot, cudaStream_t st,
                                          bool use_flag_sync = false, bool lead_only_capture = false) {
@@ -11297,7 +11300,7 @@ index aa315bad..72ef88bd 100644
              throw error("cuda backend: unsupported routed expert type (" +
                          std::string(type_name(l.ffn_up_exps.type)) + "/" +
                          std::string(type_name(l.ffn_down_exps.type)) + ")");
-@@ -31127,6 +36852,9 @@ class cuda_backend final : public backend {
+@@ -31114,6 +36839,9 @@ class cuda_backend final : public backend {
          DevCtx & lead   = devs_[(size_t) l.di];
          DevCtx & helper = devs_[(size_t) helper_di_];
          HelperExchSlot & ex = exch_[(size_t) l.exch_idx];
@@ -11307,7 +11310,7 @@ index aa315bad..72ef88bd 100644
  
          // 1. Router + latent_down on Lead (both read ONLY w.shortcut — fuse into 1 launch for T<=8)
          bool fused_rl = false;
-@@ -31154,7 +36882,29 @@ class cuda_backend final : public backend {
+@@ -31141,7 +36869,29 @@ class cuda_backend final : public backend {
                                                       m_.hp.expert_weights_scale, w.router_ids, w.router_wts);
          }
          NCCK(cudaGetLastError());
@@ -11338,7 +11341,7 @@ index aa315bad..72ef88bd 100644
          if (!fused_rl) {
              const bool reuse_sc = has_prepped_bf16(w, w.shortcut, T, (int) E_) ||
                                    (T > 8 && l.ffn_gate_inp.type == l.ffn_latent_down.type &&
-@@ -31187,6 +36937,7 @@ class cuda_backend final : public backend {
+@@ -31174,6 +36924,7 @@ class cuda_backend final : public backend {
                  l.last_T_recorded = T;
                  l.has_ids_pending = true;
                  l.last_req_bf16   = false;
@@ -11346,7 +11349,7 @@ index aa315bad..72ef88bd 100644
                  cudaSetDevice(helper.runtime);
                  enqueue_helper_moe_flag_ops(l, T, helper.stream);
                  mixed_graph_dirty_helper_ = true;
-@@ -31196,10 +36947,25 @@ class cuda_backend final : public backend {
+@@ -31183,10 +36934,25 @@ class cuda_backend final : public backend {
          }
  #else
          (void) use_flag_sync; (void) lead_only_capture;
@@ -11374,7 +11377,7 @@ index aa315bad..72ef88bd 100644
              NCCK(cudaGetLastError());
          } else {
  #if defined(MAYA_USE_HIP)
-@@ -31214,10 +36980,17 @@ class cuda_backend final : public backend {
+@@ -31201,10 +36967,17 @@ class cuda_backend final : public backend {
              }
              NCCK(cudaGetLastError());
              NCCK(cudaMemcpyAsync(ex.h_req, w.helper_req, req_bytes, cudaMemcpyDeviceToHost, st));
@@ -11392,7 +11395,7 @@ index aa315bad..72ef88bd 100644
          NCCK(cudaEventRecord(lead.ev_req[slot], st));
  
          // 3. Enqueue Helper's offloaded routed experts on helper.stream
-@@ -31268,9 +37041,49 @@ class cuda_backend final : public backend {
+@@ -31255,9 +37028,49 @@ class cuda_backend final : public backend {
              dn_all.expert_stride = l.dn_stride;
              launch_moe_experts_core(up_all, dn_all, nullptr, nullptr,
                                      hw, h_lat_d, h_ids_d, h_wts_d, h_out_d, T, helper.stream, (int) n_exp_, h_lat_bf16);
@@ -11443,7 +11446,7 @@ index aa315bad..72ef88bd 100644
          }
          if (!(mixed_zerocopy_ && ex.d_helper_req)) {
              NCCK(cudaMemcpyAsync(ex.h_out, hw.routed, lat_bytes, cudaMemcpyDeviceToHost, helper.stream));
-@@ -31281,26 +37094,165 @@ class cuda_backend final : public backend {
+@@ -31268,26 +37081,165 @@ class cuda_backend final : public backend {
          cudaSetDevice(lead.runtime);
      }
  
@@ -11617,7 +11620,7 @@ index aa315bad..72ef88bd 100644
          }
  
          // 3. Join Helper partial latent routed sum
-@@ -31333,6 +37285,12 @@ class cuda_backend final : public backend {
+@@ -31320,6 +37272,12 @@ class cuda_backend final : public backend {
          (void) use_flag_sync;
  #endif
          if (!rmsnorm_done) {
@@ -11630,7 +11633,7 @@ index aa315bad..72ef88bd 100644
              if (mixed_sync_host_) {
                  cudaSetDevice(helper.runtime);
                  NCCK(cudaEventSynchronize(helper.ev_done[slot]));
-@@ -31351,30 +37309,52 @@ class cuda_backend final : public backend {
+@@ -31338,30 +37296,52 @@ class cuda_backend final : public backend {
                      add_kernel<<<grid_for(T * (int) L_, 256), 256, 0, st>>>(w.routed, w.routed_norm, T * (int) L_);
                  }
                  NCCK(cudaGetLastError());
@@ -11684,7 +11687,7 @@ index aa315bad..72ef88bd 100644
          if (cpu_moe_max_t_ > 0 && T > cpu_moe_max_t_) { return false; }
          return l.cpu_in_place || (l.n_ram > 0 && l.ram_n_parts > 0);
      }
-@@ -31400,7 +37380,7 @@ class cuda_backend final : public backend {
+@@ -31387,7 +37367,7 @@ class cuda_backend final : public backend {
      // Dispatches router + latent_down + D2H on w.shortcut BEFORE run_gdp/run_sparse during prefill (T >= 128)
      // so CPU MoE and GPU PCIe staging run concurrently with the entire Mixer + Shared Expert + VRAM experts.
      void dispatch_cpu_moe_prefill_early(LayerGpu & l, Workspace & w, int T, cudaStream_t st) {
@@ -11693,7 +11696,7 @@ index aa315bad..72ef88bd 100644
              throw error("cuda backend: unsupported routed expert type (" +
                          std::string(type_name(l.ffn_up_exps.type)) + "/" +
                          std::string(type_name(l.ffn_down_exps.type)) + ")");
-@@ -31460,7 +37440,7 @@ class cuda_backend final : public backend {
+@@ -31447,7 +37427,7 @@ class cuda_backend final : public backend {
      // computes RAM/mmap experts concurrently with the entire mixer + shared expert + VRAM experts.
      void dispatch_cpu_moe_early(LayerGpu & l, Workspace & w, int T, cudaStream_t st,
                                  bool graph_seq = false, uint32_t seq_off = 0u) {
@@ -11702,7 +11705,7 @@ index aa315bad..72ef88bd 100644
              throw error("cuda backend: unsupported routed expert type (" +
                          std::string(type_name(l.ffn_up_exps.type)) + "/" +
                          std::string(type_name(l.ffn_down_exps.type)) + ")");
-@@ -33354,7 +39334,7 @@ class cuda_backend final : public backend {
+@@ -33341,7 +39321,7 @@ class cuda_backend final : public backend {
              if (!fused_rl) {
                  launch_gemm(w, l.ffn_gate_inp, w.shortcut, (int) E_, w.router_logits, (int) n_exp_, T, false, st);
              }
@@ -11711,7 +11714,7 @@ index aa315bad..72ef88bd 100644
                  throw error("cuda backend: unsupported routed expert type (" +
                              std::string(type_name(l.ffn_up_exps.type)) + "/" +
                              std::string(type_name(l.ffn_down_exps.type)) + ")");
-@@ -34894,16 +40874,17 @@ class cuda_backend final : public backend {
+@@ -34881,16 +40861,17 @@ class cuda_backend final : public backend {
                          const size_t rpos = (size_t) b * (size_t) d.sdma_slots + si;
                          uint8_t * dst_h_up = d.ssd_ring_up_h + rpos * d.ssd_ring_up_stride;
                          uint8_t * dst_h_dn = d.ssd_ring_dn_h + rpos * d.ssd_ring_dn_stride;
@@ -11732,7 +11735,7 @@ index aa315bad..72ef88bd 100644
                  }
                  for (size_t si = 0; si < w_cnt; ++si) {
                      const int32_t eid = miss_eids[w_off + si];
-@@ -35180,11 +41161,64 @@ class cuda_backend final : public backend {
+@@ -35167,11 +41148,64 @@ class cuda_backend final : public backend {
          const uint8_t * k_ram    = kv_stream_on_ ? kv.hd_k : nullptr;
          const uint8_t * v_ram    = kv_stream_on_ ? kv.hd_v : nullptr;
          const int64_t   kv_res   = kv_stream_on_ ? kv_res_ : 0;
@@ -11797,7 +11800,7 @@ index aa315bad..72ef88bd 100644
  
          for (int t0 = 0; t0 < T; ) {
              bool do_sel = false;
-@@ -35209,7 +41243,8 @@ class cuda_backend final : public backend {
+@@ -35196,7 +41230,8 @@ class cuda_backend final : public backend {
                  const int fast_idx_cap =
                      std::min(w.idx_batch_cap,
                               std::max(1, (int) (36864u / (((size_t) Ih_ * 128u + (size_t) Ih_) * sizeof(float)))));
@@ -11807,7 +11810,7 @@ index aa315bad..72ef88bd 100644
                  int max_tb           = std::min(T - t0, do_sel ? idx_cap : mqa_cap);
                  if (!do_sel && pos0 + t0 + max_tb > (int64_t) topk_) {
                      max_tb = (int) ((int64_t) topk_ - (pos0 + t0));
-@@ -35228,32 +41263,57 @@ class cuda_backend final : public backend {
+@@ -35215,32 +41250,57 @@ class cuda_backend final : public backend {
                              if (idx_mode == 1) {
                                  indexer_scores_wmma_128_m32_kernel<1><<<igrid, 256, 0, st>>>(
                                      w.idx_q + (size_t) t0 * (size_t) iqdim, w.idx_w + (size_t) t0 * (size_t) Ih_,
@@ -11871,7 +11874,7 @@ index aa315bad..72ef88bd 100644
                          NCCK(cudaGetLastError());
                      } else
  #endif
-@@ -35264,20 +41324,26 @@ class cuda_backend final : public backend {
+@@ -35251,20 +41311,26 @@ class cuda_backend final : public backend {
                          indexer_scores_decode_128_h4_kernel<<<idx_blocks, 256, 0, st>>>(
                              w.idx_q + (size_t) t0 * (size_t) iqdim, w.idx_w + (size_t) t0 * (size_t) Ih_,
                              kv.idx_k, w.scores_idx, (int) (pos0 + t0 + 1), t0, idx_mode,
@@ -11904,7 +11907,7 @@ index aa315bad..72ef88bd 100644
                                          (int) topk_, w.sel, d_p, st, topk_p, fuse_p0);
                  } else {
                      for (int tt = 0; tt < tb; ++tt) {
-@@ -35288,7 +41354,8 @@ class cuda_backend final : public backend {
+@@ -35275,7 +41341,8 @@ class cuda_backend final : public backend {
                          int32_t *     sel_t      = w.sel + (size_t) tt * (size_t) topk_;
                          indexer_scores_kernel<<<idx_blocks, 256, 0, st>>>(
                              w.idx_q + (size_t) t * (size_t) iqdim, w.idx_w + (size_t) t * (size_t) Ih_,
@@ -11914,7 +11917,7 @@ index aa315bad..72ef88bd 100644
                          NCCK(cudaGetLastError());
                          indexer_topk_kernel<<<1, 256, 0, st>>>(sc_t, (int) n_vis, (int) topk_, sel_t, d_p, t);
                          NCCK(cudaGetLastError());
-@@ -35342,14 +41409,25 @@ class cuda_backend final : public backend {
+@@ -35329,14 +41396,25 @@ class cuda_backend final : public backend {
                  } else
  #elif defined(MAYA_USE_HIP) && defined(MAYA_HAS_WMMA) && MAYA_HAS_WMMA
                  static const bool no_hip_wmma_mqa = (env_flag("MAYA_NC_NO_HIP_WMMA_MQA") == 1);
@@ -11946,7 +11949,7 @@ index aa315bad..72ef88bd 100644
                      NCCK(cudaGetLastError());
                  } else
  #endif
-@@ -35474,26 +41552,42 @@ class cuda_backend final : public backend {
+@@ -35461,26 +41539,42 @@ class cuda_backend final : public backend {
          kv_store_kernel<<<dim3((unsigned) grid_for((int) Vd_, 32), (unsigned) T, 1), 32, 0, st>>>(
              kv.v, w.v, (int) Vd_, mode, pos0, d_p, v_ram_w, kv_res, T);
          kv_store_kernel<<<dim3((unsigned) grid_for((int) Id_, 32), (unsigned) T, 1), 32, 0, st>>>(
@@ -11992,7 +11995,7 @@ index aa315bad..72ef88bd 100644
                      q_ptr, kv.k, kv.v, o_ptr, p0_in, attn_scale_, sel_ptr, tk,
                      k_ram_w, v_ram_w, kv_res, ring_lo_batch);
                  return;
-@@ -35504,7 +41598,7 @@ class cuda_backend final : public backend {
+@@ -35491,7 +41585,7 @@ class cuda_backend final : public backend {
                  k_ram_w, v_ram_w, kv_res, ring_lo_batch);
          };
          if (!use_d_pos0 && T > 8 && pos0 + (int64_t) T <= (int64_t) topk_ && D_ <= 256 && Vd_ <= 256) {
@@ -12001,7 +12004,7 @@ index aa315bad..72ef88bd 100644
                  launch_hip_mqa_f16(w.qkv, w.attn_out, pos0, T, nullptr, 0);
              } else {
                  attn_causal_batch_kernel<<<dim3((unsigned) H_, (unsigned) T, 1), 256, 0, st>>>(
-@@ -35514,32 +41608,52 @@ class cuda_backend final : public backend {
+@@ -35501,32 +41595,52 @@ class cuda_backend final : public backend {
              NCCK(cudaGetLastError());
          } else if (!use_d_pos0 && T > 8 && w.idx_batch_cap > 1 && D_ <= 256 && Vd_ <= 256 && Id_ <= 256) {
              static const bool no_hip_wmma_idx = (env_flag("MAYA_NC_NO_HIP_WMMA_IDX") == 1);
@@ -12059,7 +12062,7 @@ index aa315bad..72ef88bd 100644
                      }
                      NCCK(cudaGetLastError());
                      if (!no_hip_wmma_idx) {
-@@ -35551,7 +41665,7 @@ class cuda_backend final : public backend {
+@@ -35538,7 +41652,7 @@ class cuda_backend final : public backend {
                              w.scores_idx, p0, w.idx_score_stride, (int) topk_, w.sel);
                          NCCK(cudaGetLastError());
                      }
@@ -12068,7 +12071,7 @@ index aa315bad..72ef88bd 100644
                          launch_hip_mqa_f16(w.qkv + (size_t) t0 * qdim, w.attn_out + (size_t) t0 * adim,
                                             p0, B, w.sel, (int) topk_);
                      } else {
-@@ -35561,7 +41675,7 @@ class cuda_backend final : public backend {
+@@ -35548,7 +41662,7 @@ class cuda_backend final : public backend {
                              k_ram_w, v_ram_w, kv_res, ring_lo_batch);
                      }
                  } else {
@@ -12077,7 +12080,7 @@ index aa315bad..72ef88bd 100644
                          launch_hip_mqa_f16(w.qkv + (size_t) t0 * qdim, w.attn_out + (size_t) t0 * adim,
                                             p0, B, nullptr, 0);
                      } else {
-@@ -35611,7 +41725,7 @@ class cuda_backend final : public backend {
+@@ -35598,7 +41712,7 @@ class cuda_backend final : public backend {
          uint64_t rhelper_seq = 0;
          bool cpu_early = false;
          bool prefill_early = false;
@@ -12086,7 +12089,7 @@ index aa315bad..72ef88bd 100644
              uint16_t * bf16_0 = nullptr;
              uint16_t * bf16_1 = nullptr;
  #if defined(MAYA_USE_HIP)
-@@ -35643,6 +41757,7 @@ class cuda_backend final : public backend {
+@@ -35630,6 +41744,7 @@ class cuda_backend final : public backend {
                  w.streams, l.hc_attn_read, l.attn_norm, w.x,
                  l.hc_moe_read, l.ffn_pre_exp_norm, w.shortcut, (int) E_, (int) S_, rms_eps_, bf16_0, bf16_1);
              NCCK(cudaGetLastError());
@@ -12094,7 +12097,7 @@ index aa315bad..72ef88bd 100644
              if (l.has_helper && mixed_overlap_) {
                  helper_slot = exch_slot_;
                  exch_slot_ ^= 1;
-@@ -35664,6 +41779,7 @@ class cuda_backend final : public backend {
+@@ -35651,6 +41766,7 @@ class cuda_backend final : public backend {
              if (l.ffn == ffn_kind::moe) {
                  launch_wide_read(w, l.hc_moe_read, l.ffn_pre_exp_norm, w.shortcut, T, st,
                                   early_sc && (l.ffn_gate_inp.type == T_BF16 || l.ffn_gate_inp.type == T_Q8_0));
@@ -12102,7 +12105,7 @@ index aa315bad..72ef88bd 100644
                  if (l.has_helper && mixed_overlap_) {
                      helper_slot = exch_slot_;
                      exch_slot_ ^= 1;
-@@ -35681,8 +41797,9 @@ class cuda_backend final : public backend {
+@@ -35668,8 +41784,9 @@ class cuda_backend final : public backend {
                  }
              }
          }
@@ -12114,7 +12117,7 @@ index aa315bad..72ef88bd 100644
          if (cap_writes) {
              capture_gpu_row(l.di, w.mixer, T, st);
          } else if (layer_ablate) {
-@@ -35697,7 +41814,7 @@ class cuda_backend final : public backend {
+@@ -35684,7 +41801,7 @@ class cuda_backend final : public backend {
                                      && devs_[(size_t) l.di].sdma_slots == 0
  #endif
                                     )));
@@ -12123,7 +12126,7 @@ index aa315bad..72ef88bd 100644
                  uint16_t * bf16_out = nullptr;
  #if defined(MAYA_USE_HIP)
                  if (ffn_bf16 && w.has_wmma && T > 8 && (E_ % 32) == 0 && w.x16 != nullptr) {
-@@ -35724,8 +41841,10 @@ class cuda_backend final : public backend {
+@@ -35711,8 +41828,10 @@ class cuda_backend final : public backend {
                  }
                  launch_wide_read(w, l.hc_ffn_read, l.ffn_norm, w.ffn_in, T, st, ffn_bf16);
              }
@@ -12134,7 +12137,7 @@ index aa315bad..72ef88bd 100644
              } else if (helper_slot >= 0) {
                  const bool fuse_ww = ((E_ & 3) == 0) && !layer_ablate && !cap_writes;
                  finish_helper_moe(l, w, T, helper_slot, st, !fuse_ww, use_flag_sync);
-@@ -35802,6 +41921,7 @@ class cuda_backend final : public backend {
+@@ -35789,6 +41908,7 @@ class cuda_backend final : public backend {
          Workspace & w = d.ws;
          const cudaStream_t st0 = mixed_helper_ ? d.stream : 0;
          cudaSetDevice(d.runtime);
@@ -12142,7 +12145,7 @@ index aa315bad..72ef88bd 100644
          if (embd) {
              NCCK(cudaMemcpyAsync(w.x, embd, (size_t) T * (size_t) E_ * sizeof(float), cudaMemcpyHostToDevice, st0));
          } else if (T > 1 && !mtp_token_embd_on_host_) {
-@@ -35909,7 +42029,10 @@ class cuda_backend final : public backend {
+@@ -35896,7 +42016,10 @@ class cuda_backend final : public backend {
          int rhelper_slot = -1;
          uint64_t rhelper_seq = 0;
          bool cpu_early = false;
@@ -12154,7 +12157,7 @@ index aa315bad..72ef88bd 100644
              launch_rmsnorm(w.final_mixed, mtp_layer_.ffn_pre_exp_norm, w.shortcut, (int) E_, T, st0);
              if (mtp_layer_.has_helper && mixed_overlap_) {
                  helper_slot = exch_slot_;
-@@ -35929,6 +42052,15 @@ class cuda_backend final : public backend {
+@@ -35916,6 +42039,15 @@ class cuda_backend final : public backend {
          NCCK(cudaGetLastError());
          if (mtp_layer_.ffn != ffn_kind::none) {
              launch_rmsnorm(w.final_mixed, mtp_layer_.ffn_norm, w.ffn_in, (int) E_, T, st0);
@@ -12170,7 +12173,7 @@ index aa315bad..72ef88bd 100644
              if (mtp_layer_.ffn == ffn_kind::dense) {
                  launch_gemm(w, mtp_layer_.ffn_up, w.ffn_in, (int) E_, w.buf_a, (int) mtp_layer_.ffn_width, T, false, st0, /*relu2=*/true);
                  launch_gemm(w, mtp_layer_.ffn_down, w.buf_a, (int) mtp_layer_.ffn_width, w.ffn_out, (int) E_, T, false, st0);
-@@ -35992,6 +42124,7 @@ class cuda_backend final : public backend {
+@@ -35979,6 +42111,7 @@ class cuda_backend final : public backend {
          const int64_t pos0 = st.mtp_kv.n;
          const cudaStream_t st0 = mtp_stream0();
          cudaSetDevice(d.runtime);
@@ -12178,7 +12181,7 @@ index aa315bad..72ef88bd 100644
  
          const int mg_env = env_flag("MAYA_NC_MTP_GRAPH");
          const int g_env  = env_flag("MAYA_NC_GRAPH");
-@@ -36054,7 +42187,8 @@ class cuda_backend final : public backend {
+@@ -36041,7 +42174,8 @@ class cuda_backend final : public backend {
              }
              launch_gemm(w, mtp_layer_.nextn_eh_proj, w.qkv, (int) (2 * E_), w.final_mixed, (int) E_, T, false, sst);
              launch_rmsnorm(w.final_mixed, mtp_layer_.attn_norm, w.x, (int) E_, T, sst);
@@ -12188,7 +12191,7 @@ index aa315bad..72ef88bd 100644
                  launch_rmsnorm(w.final_mixed, mtp_layer_.ffn_pre_exp_norm, w.shortcut, (int) E_, T, sst);
                  if (use_flag_sync && mtp_layer_.has_helper) {
                      dispatch_moe_router_and_helper(mtp_layer_, w, T, 0, sst, /*use_flag_sync=*/true, /*lead_only_capture=*/true);
-@@ -36064,6 +42198,13 @@ class cuda_backend final : public backend {
+@@ -36051,6 +42185,13 @@ class cuda_backend final : public backend {
              add_kernel<<<grid_for(T * (int) E_, 256), 256, 0, sst>>>(w.final_mixed, w.mixer, T * (int) E_);
              if (mtp_layer_.ffn != ffn_kind::none) {
                  launch_rmsnorm(w.final_mixed, mtp_layer_.ffn_norm, w.ffn_in, (int) E_, T, sst);
@@ -12202,7 +12205,7 @@ index aa315bad..72ef88bd 100644
                  if (mtp_layer_.ffn == ffn_kind::dense) {
                      launch_gemm(w, mtp_layer_.ffn_up, w.ffn_in, (int) E_, w.buf_a, (int) mtp_layer_.ffn_width, T, false, sst, /*relu2=*/true);
                      launch_gemm(w, mtp_layer_.ffn_down, w.buf_a, (int) mtp_layer_.ffn_width, w.ffn_out, (int) E_, T, false, sst);
-@@ -36571,7 +42712,7 @@ class cuda_backend final : public backend {
+@@ -36558,7 +42699,7 @@ class cuda_backend final : public backend {
  #if !defined(MAYA_USE_SYCL)
                      if (use_tc) {
                          gdp_wy_mat_tc_kernel<<<dim3((unsigned) nch, (unsigned) sh.g_n, 1u), 256, 0, st>>>(
@@ -12211,7 +12214,7 @@ index aa315bad..72ef88bd 100644
                          NCCK(cudaGetLastError());
                          gdp_wy_state_tc_kernel<<<dim3((unsigned) sh.g_n, (unsigned) grid_for((int) Vh_, 16), 1u), kGdpWyTcStateThreads, 0, st>>>(
                              w.gdp_wy, gs.s, o_w, (int) sh.g_n, (int) Vh_, Tw);
-@@ -36580,7 +42721,7 @@ class cuda_backend final : public backend {
+@@ -36567,7 +42708,7 @@ class cuda_backend final : public backend {
  #endif
                      {
                          gdp_wy_mat_fp32_kernel<<<dim3((unsigned) nch, (unsigned) sh.g_n, 1u), 256, 0, st>>>(
@@ -12220,7 +12223,7 @@ index aa315bad..72ef88bd 100644
                          NCCK(cudaGetLastError());
  #if !defined(MAYA_USE_SYCL)
  #if !defined(MAYA_USE_HIP)
-@@ -36608,7 +42749,7 @@ class cuda_backend final : public backend {
+@@ -36595,7 +42736,7 @@ class cuda_backend final : public backend {
  #if defined(MAYA_USE_HIP)
                  gdp_step_reg_batch_kernel<<<dim3((unsigned) sh.g_n, (unsigned) grid_for((int) Vh_, 16), 1u), 128, 0, st>>>(
                      w.conv, w.decay, w.beta, l.ssm_a, l.ssm_dt, gs.s, w.o_all, (int) sh.g_n, (int) Vh_, T,
@@ -12229,7 +12232,7 @@ index aa315bad..72ef88bd 100644
  #else
                  const unsigned gy = (Vh_ == 64) ? (T >= 32 ? 8u : 4u) : 1u;
  #if defined(MAYA_USE_SYCL)
-@@ -36624,7 +42765,7 @@ class cuda_backend final : public backend {
+@@ -36611,7 +42752,7 @@ class cuda_backend final : public backend {
                  }
                  gdp_step_reg_batch_kernel<<<dim3((unsigned) sh.g_n, gy, 1u), 256, 0, st>>>(
                      w.conv, w.decay, w.beta, l.ssm_a, l.ssm_dt, gs.s, w.o_all, (int) sh.g_n, (int) Vh_, T,
@@ -12238,7 +12241,7 @@ index aa315bad..72ef88bd 100644
  #endif
                  NCCK(cudaGetLastError());
              }
-@@ -36638,7 +42779,7 @@ class cuda_backend final : public backend {
+@@ -36625,7 +42766,7 @@ class cuda_backend final : public backend {
                  NCCK(cudaGetLastError());
                  gdp_step_kernel<<<(int) sh.g_n, 256, smem, st>>>(
                      w.conv, w.decay + (size_t) t * sh.g_n, w.beta + (size_t) t * (sh.g_n * R_), l.ssm_a, l.ssm_dt,
@@ -12247,7 +12250,7 @@ index aa315bad..72ef88bd 100644
                  NCCK(cudaGetLastError());
              }
          }
-@@ -36664,8 +42805,9 @@ class cuda_backend final : public backend {
+@@ -36651,8 +42792,9 @@ class cuda_backend final : public backend {
                      has_prepped_bf16(w, w.onorm, T, (int) sh.gdp_v), st);
      }
  
@@ -12258,7 +12261,7 @@ index aa315bad..72ef88bd 100644
          const TpShard & sh = devs_[(size_t) di].sh;
          const int qdim_loc = (int) (sh.h_n * D_);
          const int adim_loc = (int) (sh.h_n * Vd_);
-@@ -36724,10 +42866,14 @@ class cuda_backend final : public backend {
+@@ -36711,10 +42853,14 @@ class cuda_backend final : public backend {
              launch_gemm(w, l.idx_k, w.x, (int) E_, w.idx_k_raw, (int) Id_, T, true, st);
              launch_gemm(w, l.idx_proj, w.x, (int) E_, w.idx_w, (int) Ih_, T, true, st);
          }
@@ -12276,7 +12279,7 @@ index aa315bad..72ef88bd 100644
          NCCK(cudaGetLastError());
  
          const int mode = kv_mode;
-@@ -36741,8 +42887,9 @@ class cuda_backend final : public backend {
+@@ -36728,8 +42874,9 @@ class cuda_backend final : public backend {
          kv_store_kernel<<<dim3((unsigned) grid_for((int) Vd_, 32), (unsigned) T, 1), 32, 0, st>>>(
              kv.v, w.v, (int) Vd_, mode, pos0, d_p, v_ram_w, kv_res, T);
          kv_store_kernel<<<dim3((unsigned) grid_for((int) Id_, 32), (unsigned) T, 1), 32, 0, st>>>(
@@ -12287,7 +12290,7 @@ index aa315bad..72ef88bd 100644
  
          run_sparse_attn_core(kv, w, (int) sh.h_n, pos0, T, use_sel, use_d_pos0, st, mode);
          launch_gemm(w, l.wo, w.attn_out, adim_loc, w.mixer, (int) E_, T, false, st);
-@@ -36791,7 +42938,7 @@ class cuda_backend final : public backend {
+@@ -36778,7 +42925,7 @@ class cuda_backend final : public backend {
                                     (l.ffn_gate_inp.type == T_BF16 || l.ffn_gate_inp.type == T_Q8_0));
              launch_gemm(w, l.ffn_latent_down, w.shortcut, (int) E_, w.latent, (int) L_, T, reuse_sc, st);
          }
@@ -12296,7 +12299,7 @@ index aa315bad..72ef88bd 100644
              throw error("cuda backend: unsupported routed expert type in TP (" +
                          std::string(type_name(l.ffn_up_exps.type)) + "/" +
                          std::string(type_name(l.ffn_down_exps.type)) + ")");
-@@ -37074,9 +43221,302 @@ class cuda_backend final : public backend {
+@@ -37061,9 +43208,302 @@ class cuda_backend final : public backend {
          run_moe_shexp_slice_tp_dev(di, l, w, 0, T, st);
      }
  
@@ -12600,7 +12603,7 @@ index aa315bad..72ef88bd 100644
          uint32_t sync_off = 0;
          const bool use_dma_ar = want_tp_dma_ar(T, use_d_pos0);
          const int te  = T * (int) E_;
-@@ -37178,8 +43618,14 @@ class cuda_backend final : public backend {
+@@ -37165,8 +43605,14 @@ class cuda_backend final : public backend {
          static const bool mtp_p2p_ov_en = (env_flag("MAYA_NC_AR_OVERLAP") != 0 &&
                                             env_flag("MAYA_NC_TP_AR_OVERLAP") != 0 &&
                                             env_flag("MAYA_NC_P2P_AR_OVERLAP") != 0);
@@ -12616,7 +12619,7 @@ index aa315bad..72ef88bd 100644
          for (int di = 0; di < tp_n_; ++di) {
              DevCtx & d = devs_[(size_t) di];
              LayerGpu & l = mtp_tp_[(size_t) di];
-@@ -37199,15 +43645,35 @@ class cuda_backend final : public backend {
+@@ -37186,15 +43632,35 @@ class cuda_backend final : public backend {
              }
              launch_gemm(w, l.nextn_eh_proj, w.qkv, (int) (2 * E_), w.final_mixed, (int) E_, T, false, d.stream);
              launch_rmsnorm(w.final_mixed, l.attn_norm, w.x, (int) E_, T, d.stream);
@@ -12653,7 +12656,7 @@ index aa315bad..72ef88bd 100644
          if (ov_p2p_mtp_moe) {
              // Strictly separate every P2P AllReduce barrier launch loop from compute loops across all TP GPUs:
              // under CUDA_MODULE_LOADING=LAZY, launching a first-time compute kernel on one GPU can sync that
-@@ -37311,11 +43777,21 @@ class cuda_backend final : public backend {
+@@ -37298,11 +43764,21 @@ class cuda_backend final : public backend {
                      const int w_loc = (int) l.ffn_up.n_out;
                      launch_gemm(w, l.ffn_up, w.ffn_in, (int) E_, w.buf_a, w_loc, T, false, d.stream, /*relu2=*/true);
                      launch_gemm(w, l.ffn_down, w.buf_a, w_loc, w.ffn_out, (int) E_, T, false, d.stream);
@@ -12675,7 +12678,7 @@ index aa315bad..72ef88bd 100644
              if (!use_dma_ar) {
                  for (int di = 0; di < tp_n_; ++di) {
                      DevCtx & d = devs_[(size_t) di];
-@@ -37335,7 +43811,7 @@ class cuda_backend final : public backend {
+@@ -37322,7 +43798,7 @@ class cuda_backend final : public backend {
                      LayerGpu & l = mtp_tp_[(size_t) di];
                      Workspace & w = d.ws;
                      cudaSetDevice(d.runtime);
@@ -12684,7 +12687,7 @@ index aa315bad..72ef88bd 100644
                      launch_gemm(w, l.ffn_latent_up, w.routed_norm, (int) L_, w.routed_out, (int) E_, T, false, d.stream);
                      add_kernel<<<grid_for(te, 256), 256, 0, d.stream>>>(w.ffn_out, w.routed_out, te);
                      add_kernel<<<grid_for(te, 256), 256, 0, d.stream>>>(w.final_mixed, w.ffn_out, te);
-@@ -37364,7 +43840,7 @@ class cuda_backend final : public backend {
+@@ -37351,7 +43827,7 @@ class cuda_backend final : public backend {
                          LayerGpu & l = mtp_tp_[(size_t) di];
                          Workspace & w = d.ws;
                          cudaSetDevice(d.runtime);
@@ -12693,7 +12696,7 @@ index aa315bad..72ef88bd 100644
                          launch_gemm(w, l.ffn_latent_up, w.routed_norm, (int) L_, w.routed_out, (int) E_, T, false, d.stream);
                          add_kernel<<<grid_for(te, 256), 256, 0, d.stream>>>(w.ffn_out, w.routed_out, te);
                          add_kernel<<<grid_for(te, 256), 256, 0, d.stream>>>(w.final_mixed, w.ffn_out, te);
-@@ -37429,9 +43905,22 @@ class cuda_backend final : public backend {
+@@ -37416,9 +43892,22 @@ class cuda_backend final : public backend {
      void run_mtp_batch_tp(SeqGpu & st, const int32_t * tokens, int T, int h_src_mode, bool want_h_out,
                            bool want_logits, bool want_top, int32_t * best_id_out = nullptr,
                            float * p_top_out = nullptr, const float * embd = nullptr,
@@ -12718,7 +12721,7 @@ index aa315bad..72ef88bd 100644
              host_vram_hits_    += (uint64_t) T * (uint64_t) k_;
              host_vram_lookups_ += (uint64_t) T * (uint64_t) k_;
          }
-@@ -37444,8 +43933,8 @@ class cuda_backend final : public backend {
+@@ -37431,8 +43920,8 @@ class cuda_backend final : public backend {
  #else
          const bool graph_on = (env_flag("MAYA_NC_GRAPH") != 0);
  #endif
@@ -12729,7 +12732,7 @@ index aa315bad..72ef88bd 100644
  #endif
          const uint8_t use_sel = (pos0 + 1 > (int64_t) topk_) ? 1u : 0u;
          const uint8_t flag_k  = (uint8_t) ((h_src_mode & 1) | (want_h_out ? 2 : 0));
-@@ -37535,12 +44024,17 @@ class cuda_backend final : public backend {
+@@ -37522,12 +44011,17 @@ class cuda_backend final : public backend {
              }
              const uint32_t used = run_mtp_batch_tp_impl(st, tokens, embd, pos0, T, h_src_mode, want_h_out,
                                                          want_logits, want_top, use_sel != 0, /*use_d_pos0=*/false,
@@ -12748,7 +12751,7 @@ index aa315bad..72ef88bd 100644
          }
          for (auto & kv : st.mtp_kv_tp) { kv.n = pos0 + T; }
          if (want_logits && want_top) {
-@@ -37734,11 +44228,47 @@ class cuda_backend final : public backend {
+@@ -37721,11 +44215,47 @@ class cuda_backend final : public backend {
          tp_ar_dma_finish<MODE>(h, e4, x1_fn, x2_fn, dst_fn, ret_fn, wfac_fn);
      }
  
@@ -12798,7 +12801,7 @@ index aa315bad..72ef88bd 100644
          const int n_streams_tot = T * (int) S_ * (int) E_;
          const int n_streams_f4  = n_streams_tot >> 2;
          const bool use_dma_ar   = want_tp_dma_ar(T, use_d_pos0);
-@@ -37748,7 +44278,9 @@ class cuda_backend final : public backend {
+@@ -37735,7 +44265,9 @@ class cuda_backend final : public backend {
          const int tl4 = tl >> 2;
          const int e4  = (int) (E_ >> 2);
          // 1. Embed on GPU 0 and broadcast w.streams to all GPUs
@@ -12809,7 +12812,7 @@ index aa315bad..72ef88bd 100644
              DevCtx & d0 = devs_[0];
              cudaSetDevice(d0.runtime);
              if (embd) {
-@@ -37839,32 +44371,43 @@ class cuda_backend final : public backend {
+@@ -37826,32 +44358,43 @@ class cuda_backend final : public backend {
              }
              ++sync_off;
          }
@@ -12860,7 +12863,7 @@ index aa315bad..72ef88bd 100644
                      wide_read_rmsnorm2_kernel<<<T, 256, (size_t) (2 * E_) * sizeof(float), d.stream>>>(
                          w.streams, l.hc_attn_read, l.attn_norm, w.x,
                          l.hc_moe_read, l.ffn_pre_exp_norm, w.shortcut, (int) E_, (int) S_, rms_eps_,
-@@ -37875,6 +44418,46 @@ class cuda_backend final : public backend {
+@@ -37862,6 +44405,46 @@ class cuda_backend final : public backend {
                          launch_wide_read(w, l.hc_moe_read, l.ffn_pre_exp_norm, w.shortcut, T, d.stream);
                      }
                  }
@@ -12907,7 +12910,7 @@ index aa315bad..72ef88bd 100644
                  if (l.mixer == mixer_kind::gdp) {
                      run_gdp_tp_dev(di, l, st, w, T, save_vw, d.stream);
                  } else {
-@@ -37959,19 +44542,13 @@ class cuda_backend final : public backend {
+@@ -37946,19 +44529,13 @@ class cuda_backend final : public backend {
                  sync_off += 3u;
                  continue;
              }
@@ -12932,7 +12935,7 @@ index aa315bad..72ef88bd 100644
                      NCCK(cudaGetLastError());
                  }
              }
-@@ -38154,6 +44731,7 @@ class cuda_backend final : public backend {
+@@ -38141,6 +44718,7 @@ class cuda_backend final : public backend {
              } else {
                  ++sync_off;
              }
@@ -12940,7 +12943,7 @@ index aa315bad..72ef88bd 100644
              if (split_ww) {
                  if (cap_writes) {
                      capture_gpu_row(0, devs_[0].ws.mixer, T, devs_[0].stream);
-@@ -38254,11 +44832,18 @@ class cuda_backend final : public backend {
+@@ -38241,11 +44819,18 @@ class cuda_backend final : public backend {
                      if (!is_moe) {
                          const int w_loc = (int) l.ffn_up.n_out;
                          launch_bf16_up_down_pair(w, l.ffn_up, l.ffn_down, w.ffn_in, w.ffn_out, w_loc, T, d.stream);
@@ -12960,7 +12963,7 @@ index aa315bad..72ef88bd 100644
                  if (!use_dma_ar) {
                      for (int di = 0; di < tp_n_; ++di) {
                          DevCtx & d = devs_[(size_t) di];
-@@ -38280,13 +44865,14 @@ class cuda_backend final : public backend {
+@@ -38267,13 +44852,14 @@ class cuda_backend final : public backend {
                          NCCK(cudaGetLastError());
                      }
                  }
@@ -12976,7 +12979,7 @@ index aa315bad..72ef88bd 100644
                          launch_gemm(w, l.ffn_latent_up, w.routed_norm, (int) L_, w.routed_out, (int) E_, T, false, d.stream);
                          if (!split_ww) {
                              wide_write_add2_kernel<<<dim3((unsigned) grid_for(e4, 256), (unsigned) T, 1), 256, 0, d.stream>>>(
-@@ -38296,6 +44882,7 @@ class cuda_backend final : public backend {
+@@ -38283,6 +44869,7 @@ class cuda_backend final : public backend {
                          }
                          NCCK(cudaGetLastError());
                      }
@@ -12984,7 +12987,7 @@ index aa315bad..72ef88bd 100644
                  }
                  if (use_dma_ar) {
                      if (!is_moe) {
-@@ -38324,12 +44911,13 @@ class cuda_backend final : public backend {
+@@ -38311,12 +44898,13 @@ class cuda_backend final : public backend {
                              [&](int) -> float * { return nullptr; },
                              [&](int) -> const float * { return nullptr; },
                              [&](int) -> const float * { return nullptr; });
@@ -12999,7 +13002,7 @@ index aa315bad..72ef88bd 100644
                              launch_gemm(w, l.ffn_latent_up, w.routed_norm, (int) L_, w.routed_out, (int) E_, T, false, d.stream);
                              if (!split_ww) {
                                  wide_write_add2_kernel<<<dim3((unsigned) grid_for(e4, 256), (unsigned) T, 1), 256, 0, d.stream>>>(
-@@ -38339,7 +44927,9 @@ class cuda_backend final : public backend {
+@@ -38326,7 +44914,9 @@ class cuda_backend final : public backend {
                              }
                              NCCK(cudaGetLastError());
                          }
@@ -13009,7 +13012,7 @@ index aa315bad..72ef88bd 100644
                  } else {
                      ++sync_off;
                  }
-@@ -38364,9 +44954,12 @@ class cuda_backend final : public backend {
+@@ -38351,9 +44941,12 @@ class cuda_backend final : public backend {
                  capture_gpu_zero(T);
              }
          }
@@ -13023,7 +13026,7 @@ index aa315bad..72ef88bd 100644
              for (int di = 0; di < tp_n_; ++di) {
                  DevCtx & d = devs_[(size_t) di];
                  cudaSetDevice(d.runtime);
-@@ -38425,6 +45018,7 @@ class cuda_backend final : public backend {
+@@ -38412,6 +45005,7 @@ class cuda_backend final : public backend {
                  }
              }
          }
@@ -13031,7 +13034,7 @@ index aa315bad..72ef88bd 100644
          return sync_off;
      }
  
-@@ -38626,11 +45220,137 @@ class cuda_backend final : public backend {
+@@ -38613,11 +45207,137 @@ class cuda_backend final : public backend {
  #endif
      }
  
@@ -13170,7 +13173,7 @@ index aa315bad..72ef88bd 100644
          const bool capturing = ablate && ablate_capture_on();
          const ablate_capture_mode cap_mode = capturing ? ablate_capture_get_mode() : ablate_capture_mode::writes;
          const bool do_ablate = ablate && !capturing && ablate_set_;
-@@ -38658,14 +45378,17 @@ class cuda_backend final : public backend {
+@@ -38645,14 +45365,17 @@ class cuda_backend final : public backend {
  #else
          const bool graph_on = (env_flag("MAYA_NC_GRAPH") != 0);
  #endif
@@ -13189,7 +13192,7 @@ index aa315bad..72ef88bd 100644
              const uint64_t n_moe = info_.experts_total / (uint64_t) n_exp_;
              host_vram_hits_    += (uint64_t) T * (uint64_t) k_ * n_moe;
              host_vram_lookups_ += (uint64_t) T * (uint64_t) k_ * n_moe;
-@@ -38748,6 +45471,9 @@ class cuda_backend final : public backend {
+@@ -38735,6 +45458,9 @@ class cuda_backend final : public backend {
              }
          }
          if (!ran_graph) {
@@ -13199,7 +13202,7 @@ index aa315bad..72ef88bd 100644
              const uint32_t seq_base = ar_seq_base_ + 1u;
              for (int di = 0; di < tp_n_; ++di) {
                  DevCtx & d = devs_[(size_t) di];
-@@ -38756,12 +45482,20 @@ class cuda_backend final : public backend {
+@@ -38743,12 +45469,20 @@ class cuda_backend final : public backend {
              }
              const uint32_t used = run_tokens_batch_tp_impl(st, tokens, embd, pos0, T, lmode, want_argmax, save_vw,
                                                             use_sel != 0, /*use_d_pos0=*/false,
@@ -13221,7 +13224,7 @@ index aa315bad..72ef88bd 100644
          }
          for (auto & kv : st.kv) { kv.n = pos0 + T; }
          st.len = pos0 + T;
-@@ -38877,7 +45611,8 @@ class cuda_backend final : public backend {
+@@ -38864,7 +45598,8 @@ class cuda_backend final : public backend {
                                               cudaMemcpyDeviceToDevice, d.stream));
                      }
                      run_mtp_batch_tp(st, tokens ? tokens + 1 : nullptr, T - 1, /*h_src_mode=*/0, false, false, false,
@@ -13231,7 +13234,7 @@ index aa315bad..72ef88bd 100644
                  }
              } else {
                  for (int di = 0; di < tp_n_; ++di) {
-@@ -38890,7 +45625,8 @@ class cuda_backend final : public backend {
+@@ -38877,7 +45612,8 @@ class cuda_backend final : public backend {
                                               cudaMemcpyDeviceToDevice, d.stream));
                      }
                  }
@@ -13241,7 +13244,7 @@ index aa315bad..72ef88bd 100644
              }
          }
      }
-@@ -39048,6 +45784,10 @@ class cuda_backend final : public backend {
+@@ -39035,6 +45771,10 @@ class cuda_backend final : public backend {
                            int32_t nuc_top_k = 0, float nuc_top_p = 1.0f, float nuc_min_p = 0.0f) {
          if (T <= 0) { return; }
          last_step_warmup_ = false;
@@ -13252,7 +13255,7 @@ index aa315bad..72ef88bd 100644
          if (tp_) {
              run_tokens_batch_tp(st, tokens, embd, T, lmode, logits_out, save_vw, argmax_out, ablate,
                                  nuc_out, nuc_top_k, nuc_top_p, nuc_min_p);
-@@ -39136,6 +45876,8 @@ class cuda_backend final : public backend {
+@@ -39123,6 +45863,8 @@ class cuda_backend final : public backend {
              flush_mtp_pipe(st);
          }
          maybe_switch_kv_auto(st, T);
@@ -13261,7 +13264,7 @@ index aa315bad..72ef88bd 100644
          if (use_pipe_graph || use_layer_graph) {
              // Drain any asynchronous legacy stream-0 work (prefill, MTP catch-up, restore) before non-blocking graph launch.
              for (size_t di = 0; di < devs_.size(); ++di) {
-@@ -39618,7 +46360,7 @@ class cuda_backend final : public backend {
+@@ -39605,7 +46347,7 @@ class cuda_backend final : public backend {
                                  const uint32_t m_idx = (uint32_t) ent.cpu_moe_layers.size();
                                  ent.cpu_moe_layers.push_back(il);
                                  LayerGpu & nl = layers_[il];
@@ -13270,7 +13273,7 @@ index aa315bad..72ef88bd 100644
                                      wide_read_rmsnorm2_kernel<<<T, 256, (size_t) (2 * E_) * sizeof(float), cur_st>>>(
                                          cw.streams, nl.hc_attn_read, nl.attn_norm, cw.x,
                                          nl.hc_moe_read, nl.ffn_pre_exp_norm, cw.shortcut, (int) E_, (int) S_, rms_eps_, nullptr, nullptr);
-@@ -39634,7 +46376,7 @@ class cuda_backend final : public backend {
+@@ -39621,7 +46363,7 @@ class cuda_backend final : public backend {
                                  }
                                  if (nl.mixer == mixer_kind::gdp) { run_gdp(nl, st, cw, T, save_vw, cur_st); }
                                  else { run_sparse(nl, st, cw, pos0, T, cur_st, use_sel != 0, /*use_d_pos0=*/true); }
@@ -13279,7 +13282,7 @@ index aa315bad..72ef88bd 100644
                                      wide_write_read_rmsnorm_kernel<<<T, 256, (size_t) E_ * sizeof(float), cur_st>>>(
                                          cw.streams, cw.mixer, nl.hc_attn_ret, nl.hc_attn_write,
                                          nl.hc_ffn_read, nl.ffn_norm, cw.ffn_in, (int) E_, (int) S_, rms_eps_, nullptr);
-@@ -39800,7 +46542,7 @@ class cuda_backend final : public backend {
+@@ -39787,7 +46529,7 @@ class cuda_backend final : public backend {
                          }
                          if (ends_with_pre) {
                              LayerGpu & nl = layers_[j_end];
@@ -13288,7 +13291,7 @@ index aa315bad..72ef88bd 100644
                                  wide_read_rmsnorm2_kernel<<<T, 256, (size_t) (2 * E_) * sizeof(float), cur_st>>>(
                                      cw.streams, nl.hc_attn_read, nl.attn_norm, cw.x,
                                      nl.hc_moe_read, nl.ffn_pre_exp_norm, cw.shortcut, (int) E_, (int) S_, rms_eps_, nullptr, nullptr);
-@@ -39812,7 +46554,7 @@ class cuda_backend final : public backend {
+@@ -39799,7 +46541,7 @@ class cuda_backend final : public backend {
                              dispatch_cpu_moe_early(nl, cw, T, cur_st, /*graph_seq=*/graph_seq_mode);
                              if (nl.mixer == mixer_kind::gdp) { run_gdp(nl, st, cw, T, save_vw, cur_st); }
                              else { run_sparse(nl, st, cw, pos0, T, cur_st, use_sel != 0, /*use_d_pos0=*/true); }
@@ -13297,7 +13300,7 @@ index aa315bad..72ef88bd 100644
                                  wide_write_read_rmsnorm_kernel<<<T, 256, (size_t) E_ * sizeof(float), cur_st>>>(
                                      cw.streams, cw.mixer, nl.hc_attn_ret, nl.hc_attn_write,
                                      nl.hc_ffn_read, nl.ffn_norm, cw.ffn_in, (int) E_, (int) S_, rms_eps_, nullptr);
-@@ -39937,6 +46679,10 @@ class cuda_backend final : public backend {
+@@ -39924,6 +46666,10 @@ class cuda_backend final : public backend {
                  for (auto & kv : st.kv) { kv.n = pos0 + T; }
                  }
              } else {
@@ -13308,7 +13311,7 @@ index aa315bad..72ef88bd 100644
                  for (uint32_t il = 0; il < n_layer_; ++il) {
                      LayerGpu & l = layers_[il];
                      if (l.di != cur_di) {
-@@ -39948,10 +46694,12 @@ class cuda_backend final : public backend {
+@@ -39935,10 +46681,12 @@ class cuda_backend final : public backend {
                          const cudaStream_t new_st = mixed_helper_ ? devs_[(size_t) cur_di].stream : 0;
                          cudaSetDevice(devs_[(size_t) cur_di].runtime);
                          NCCK(cudaMemcpyAsync(devs_[(size_t) cur_di].ws.streams, h_streams_, stream_bytes, cudaMemcpyHostToDevice, new_st));
@@ -13321,7 +13324,7 @@ index aa315bad..72ef88bd 100644
                  }
              }
              st.len = pos0 + T;
-@@ -40113,15 +46861,18 @@ class cuda_backend final : public backend {
+@@ -40100,15 +46848,18 @@ class cuda_backend final : public backend {
              cudaSetDevice(devs_[(size_t) cur_di].runtime);
              NCCK(cudaStreamSynchronize(cur_st));
          }
@@ -13342,7 +13345,7 @@ index aa315bad..72ef88bd 100644
          uint64_t ram_h = host_ram_hits_, ssd_h = host_ssd_hits_;
          if (any_offload_) {
              for (DevCtx & d : devs_) {
-@@ -40148,6 +46899,7 @@ class cuda_backend final : public backend {
+@@ -40135,6 +46886,7 @@ class cuda_backend final : public backend {
      }
  
      void promote_layer(LayerGpu & l, int max_swaps) {
@@ -14140,7 +14143,7 @@ index 12d97f6e..7a960261 100644
      if (path.empty() || n_layers == 0 || n_expert == 0) { return {}; }
      std::ifstream f(path);
 diff --git a/src/nemochonk/nc_backend.h b/src/nemochonk/nc_backend.h
-index 31a1d66d..7d86eb1e 100644
+index 59819e0a..ff85aac8 100644
 --- a/src/nemochonk/nc_backend.h
 +++ b/src/nemochonk/nc_backend.h
 @@ -48,6 +48,7 @@
@@ -14151,7 +14154,7 @@ index 31a1d66d..7d86eb1e 100644
  #include <functional>
  #include <memory>
  #include <string>
-@@ -316,6 +317,16 @@ class backend {
+@@ -331,6 +332,16 @@ class backend {
          (void) out;
          throw error("this backend does not write a sequence's state to bytes");
      }
@@ -14168,7 +14171,7 @@ index 31a1d66d..7d86eb1e 100644
      // seq (an existing sequence) becomes the state the bytes hold. Throws, leaving seq as it was, on bytes that are
      // damaged, cut short, another model's or another K/V type's, or that hold more than n_ctx inputs.
      virtual void seq_read(int32_t seq, const uint8_t * data, size_t n) {
-@@ -400,6 +411,17 @@ class backend {
+@@ -415,6 +426,17 @@ class backend {
      // True when the last seq_append paid a one-time warmup cost (e.g. CUDA/HIP graph capture & instantiation)
      // so adaptive draft timing skips recording that spike as steady-state verify latency.
      virtual bool last_step_warmup() const { return false; }
@@ -14467,10 +14470,10 @@ index f7a8f1c4..40b4165c 100644
      // For the tests and the log.
      size_t                kept() const;
 diff --git a/src/nemochonk/nc_draft.cpp b/src/nemochonk/nc_draft.cpp
-index 1985d0b9..f8d8d9ee 100644
+index 02e5a0d8..feb86de0 100644
 --- a/src/nemochonk/nc_draft.cpp
 +++ b/src/nemochonk/nc_draft.cpp
-@@ -1508,6 +1508,17 @@ const spec_decoder::plan & spec_decoder::prepare() {
+@@ -1521,6 +1521,17 @@ const spec_decoder::plan & spec_decoder::prepare() {
                          qm.p_min = pol_->plan_mtp_min_p(dp_.min_p);
                      }
                  }
@@ -15019,7 +15022,7 @@ index 9b0fc735..ffc82d97 100644
                                     ti.type));
          }
 diff --git a/src/nemochonk/nc_main.cpp b/src/nemochonk/nc_main.cpp
-index 5101d46c..a945c95b 100644
+index 0939a643..72e66878 100644
 --- a/src/nemochonk/nc_main.cpp
 +++ b/src/nemochonk/nc_main.cpp
 @@ -17,6 +17,9 @@
@@ -15056,7 +15059,7 @@ index 5101d46c..a945c95b 100644
          std::cout << "end ids " << (a.eos_given ? ids_and_texts(ends, vf) + " (--eos)" : ids_and_texts(ends, vf)) << "\n";
          std::cout << "cpu_threads_default " << nc::physical_core_count() << "\n";
          for (const std::string & o : odd) { std::cout << "note " << o << "\n"; }
-@@ -888,6 +901,7 @@ int run(int argc, char ** argv) {
+@@ -887,6 +900,7 @@ int run(int argc, char ** argv) {
               a.model.c_str(), hp.arch.c_str(), hp.n_layer, n_gdp, n_sparse, n_dense, n_moe, n_none, hp.n_expert,
               hp.n_expert_used, hp.n_vocab, hp.n_ctx_train,
               m->has_mtp() ? (", " + m->mtp_note()).c_str() : ", no MTP block"));
@@ -15064,7 +15067,7 @@ index 5101d46c..a945c95b 100644
      say(strf("maya-nemochonk: backend %s: %s; ready in %.2f s", bi.name.c_str(), bi.description.c_str(),
               std::chrono::duration<double>(std::chrono::steady_clock::now() - t_load).count()));
  
-@@ -1081,8 +1095,12 @@ int run(int argc, char ** argv) {
+@@ -1080,8 +1094,12 @@ int run(int argc, char ** argv) {
                      be->append(seq, tin, tao);
                  }
              } else {
@@ -15078,7 +15081,7 @@ index 5101d46c..a945c95b 100644
                  in.tokens = prompt_ids.data();
                  nc::append_options ao;
                  ao.logits = nc::logits_mode::last;
-@@ -1090,6 +1108,17 @@ int run(int argc, char ** argv) {
+@@ -1089,6 +1107,17 @@ int run(int argc, char ** argv) {
                  ao.chunk = a.prefill_chunk;
                  ao.ablate = ids_ablate;
                  be->append(seq, in, ao);
@@ -15096,7 +15099,7 @@ index 5101d46c..a945c95b 100644
              }
              finite_and_dump(n_prompt);
              if (smp) { smp->accept(prompt_ids.data(), prompt_ids.size()); }
-@@ -1145,7 +1174,11 @@ int run(int argc, char ** argv) {
+@@ -1144,7 +1173,11 @@ int run(int argc, char ** argv) {
      const int      snaps = a.prompt_cache >= 0 ? a.prompt_cache : (int) env_i64("MAYA_Q4_SNAPSHOTS", 0, 64, 8);
      const int64_t  mib = env_i64("MAYA_Q4_SNAPSHOT_MIB", 0, INT64_C(1) << 40, -1);
      const int64_t  mib_val = mib >= 0 ? mib : std::max<int64_t>(1, (int64_t) ((one_seq + (1u << 20) - 1) >> 20));
@@ -15109,7 +15112,7 @@ index 5101d46c..a945c95b 100644
      const int64_t  written = env_i64("MAYA_Q4_SNAPSHOT_WRITTEN", 0, INT32_MAX, 1024);
      const bool     no_reuse = env_i64("MAYA_Q4_NO_REUSE", 0, 1, 0) == 1;
      const bool     keep_on = env_i64_alias("MAYA_NC_SLOT_KEEP", "MAYA_Q4_SLOT_KEEP", 0, 1, 0) == 1;
-@@ -1190,6 +1223,16 @@ int run(int argc, char ** argv) {
+@@ -1189,6 +1222,16 @@ int run(int argc, char ** argv) {
          so.keep_key = strf("maya-nemochonk %s|%s|%s|kv %s", nc::engine_version(), a.model.c_str(),
                             hp.arch.c_str(), bi.kv_type.c_str());
      }
@@ -15396,7 +15399,7 @@ index 17797846..6e6c65f8 100644
 +
  }  // namespace nc
 diff --git a/src/nemochonk/nc_model.cpp b/src/nemochonk/nc_model.cpp
-index 5098784f..d0338f85 100644
+index f19d66d2..2d47d110 100644
 --- a/src/nemochonk/nc_model.cpp
 +++ b/src/nemochonk/nc_model.cpp
 @@ -1,15 +1,19 @@
@@ -15487,7 +15490,7 @@ index 5098784f..d0338f85 100644
              check_float_vector(*l.ffn_exp_probs_b, "tensor");
              check_float_vector(*l.ffn_routed_norm, "tensor");
          }
-@@ -476,6 +501,76 @@ std::vector<float> tensor_f32(const gguf_tensor & t) {
+@@ -500,6 +525,76 @@ std::vector<float> tensor_f32(const gguf_tensor & t) {
  void model::release_file_mappings() {
      if (file_) { file_->unmap_files(); }
      if (mtp_file_) { mtp_file_->unmap_files(); }
@@ -15564,7 +15567,7 @@ index 5098784f..d0338f85 100644
  }
  
  bool model::has_file_mappings() const {
-@@ -546,6 +641,10 @@ std::unique_ptr<model> model::load(const std::string & path, const model_load_op
+@@ -570,6 +665,10 @@ std::unique_ptr<model> model::load(const std::string & path, const model_load_op
          const int64_t n_out = src.ne[1];
          if (n_out % (heads * hh) != 0) { throw error("cannot reorder rows of " + src.name); }
          const int64_t sub = n_out / (heads * hh);
@@ -15575,7 +15578,7 @@ index 5098784f..d0338f85 100644
          const uint64_t rb = row_bytes(src.type, n_in);
          std::vector<uint8_t> buf((size_t) ((uint64_t) n_out * rb));
          for (int64_t r = 0; r < hh; ++r) {
-@@ -847,12 +946,29 @@ std::unique_ptr<model> model::load(const std::string & path, const model_load_op
+@@ -871,12 +970,29 @@ std::unique_ptr<model> model::load(const std::string & path, const model_load_op
          } else {
              layer_tensors mtp_l;
              load_sparse_and_ffn(*mf, mhp, mhp.n_layer, /*is_mtp=*/true, mtp_l);
@@ -15594,11 +15597,11 @@ index 5098784f..d0338f85 100644
 +            const bool   share_hd  = env_is("MAYA_NC_HELPER_DRAFT", 1) && env_is("MAYA_NC_TP_MIXED", 1);
 +            const bool   share     = (share_env != nullptr && *share_env != '\0') ? std::atoi(share_env) == 1 : share_hd;
 +            if (const gguf_tensor * te = share ? nullptr : opt_in(*mf, "token_embd.weight", {E, hp.n_vocab})) {
-                 m->mtp_token_embd = te;
+                 m->mtp_token_embd = same_tensor_bytes(te, m->token_embd) ? m->token_embd : te;
              }
 -            if (const gguf_tensor * to = opt_in(*mf, "output.weight", {E, hp.n_vocab})) {
 +            if (const gguf_tensor * to = share ? nullptr : opt_in(*mf, "output.weight", {E, hp.n_vocab})) {
-                 m->mtp_output = to;
+                 m->mtp_output = same_tensor_bytes(to, m->output) ? m->output : to;
              }
 +            if (share) {
 +                std::fprintf(stderr, "maya-nemochonk: MTP drafter with the trunk's token embedding and output head "
@@ -15607,7 +15610,7 @@ index 5098784f..d0338f85 100644
              hp.n_nextn = 1;
              hp.n_layer_all = hp.n_layer + 1;
              hp.head_count_kv.resize(hp.n_layer_all);
-@@ -881,6 +997,102 @@ std::unique_ptr<model> model::load(const std::string & path, const model_load_op
+@@ -905,6 +1021,102 @@ std::unique_ptr<model> model::load(const std::string & path, const model_load_op
              throw error(path + ": MTP drafting was requested, but " + why);
          }
      }
@@ -15913,10 +15916,10 @@ index 608b84ef..3f53cfb9 100644
              for (int64_t i = 0; i < T * E; ++i) { res[(size_t) i] += ffn_out[(size_t) i]; }
          }
 diff --git a/src/nemochonk/nc_serve.cpp b/src/nemochonk/nc_serve.cpp
-index c36c425c..af31ccc8 100644
+index 20e940e3..54e415cf 100644
 --- a/src/nemochonk/nc_serve.cpp
 +++ b/src/nemochonk/nc_serve.cpp
-@@ -790,6 +790,18 @@ struct channel {
+@@ -800,6 +800,18 @@ struct channel {
          std::lock_guard<std::mutex> lk(m);
          return ended && q.empty();
      }
@@ -15935,7 +15938,7 @@ index c36c425c..af31ccc8 100644
  };
  
  // The rid= of a GEN line, in the several-conversation mode: the field after the command word that starts `rid=`, its
-@@ -1476,6 +1488,8 @@ struct serve_session::impl {
+@@ -1498,6 +1510,8 @@ struct serve_session::impl {
          c.file          = keep_file ? o.keep_file : std::string();
          c.key           = keep_file ? o.keep_key : std::string();
          c.file_bytes    = o.keep_file_bytes;
@@ -15944,7 +15947,7 @@ index c36c425c..af31ccc8 100644
          return c;
      }
  
-@@ -2736,6 +2750,21 @@ struct serve_session::impl {
+@@ -2922,6 +2936,21 @@ struct serve_session::impl {
          s.used    = ++use_clock;
      }
  
@@ -15966,7 +15969,7 @@ index c36c425c..af31ccc8 100644
      // The worker with several conversations: the lines that wait, then a turn
      int work_multi() {
          for (;;) {
-@@ -2762,6 +2791,7 @@ struct serve_session::impl {
+@@ -2948,6 +2977,7 @@ struct serve_session::impl {
                      return out_broken ? 1 : 0;
                  }
                  channel::item w;
@@ -15974,7 +15977,7 @@ index c36c425c..af31ccc8 100644
                  if (!ch->pop(w)) {
                      return out_broken ? 1 : 0;
                  }
-@@ -2781,7 +2811,7 @@ struct serve_session::impl {
+@@ -2967,7 +2997,7 @@ struct serve_session::impl {
              return work_multi();
          }
          channel::item it;
@@ -15983,7 +15986,7 @@ index c36c425c..af31ccc8 100644
              if (it.index > 0) {
                  gen(it.line, it.index);
              } else {
-@@ -2804,8 +2834,10 @@ int serve_session::run() {
+@@ -2990,8 +3020,10 @@ int serve_session::run() {
      // the conversations kept at the last QUIT (7.3): before READY, so the start time covers it
      if (P.n_par > 1) {
          P.slots[0]->cv->load();
@@ -15994,7 +15997,7 @@ index c36c425c..af31ccc8 100644
      }
      std::string s;
      for (const std::string & l : serve_info_lines(P.be, P.opt)) {
-@@ -2853,8 +2885,10 @@ int serve_session::run() {
+@@ -3039,8 +3071,10 @@ int serve_session::run() {
      wd_end();
      // QUIT, the end of input or a closed output: what is kept goes to its file (7.3)
      if (P.n_par > 1) {
@@ -16006,7 +16009,7 @@ index c36c425c..af31ccc8 100644
      }
      if (P.ch->reader_done.load() || !P.out_broken) {
 diff --git a/src/nemochonk/nc_serve.h b/src/nemochonk/nc_serve.h
-index eaa11693..34b1835a 100644
+index baf000a5..8b8432be 100644
 --- a/src/nemochonk/nc_serve.h
 +++ b/src/nemochonk/nc_serve.h
 @@ -121,6 +121,8 @@ struct serve_options {
@@ -16019,7 +16022,7 @@ index eaa11693..34b1835a 100644
                                                   // state, restore points and kept conversations are still kept)
      int                  logprobs_max   = 20;    // INFO logprobs: the most LP alternatives (0: no LP lines, a
 diff --git a/tests/nemochonk/CMakeLists.txt b/tests/nemochonk/CMakeLists.txt
-index 46d3fc03..cc42f36c 100644
+index e5ed7333..f4195123 100644
 --- a/tests/nemochonk/CMakeLists.txt
 +++ b/tests/nemochonk/CMakeLists.txt
 @@ -19,6 +19,10 @@ if(TARGET nc_test_kv_stream_plan)
@@ -16033,19 +16036,17 @@ index 46d3fc03..cc42f36c 100644
  if(TARGET nc_test_p2p_probe)
    add_test(NAME nc_test_p2p_probe COMMAND $<TARGET_FILE:nc_test_p2p_probe>)
  endif()
-@@ -52,11 +56,74 @@ if(TARGET nc_test_rhelper)
+@@ -51,6 +55,48 @@ if(TARGET nc_test_rhelper)
+   add_test(NAME nc_test_rhelper COMMAND $<TARGET_FILE:nc_test_rhelper>)
  endif()
  
- find_package(Python3 COMPONENTS Interpreter)
-+
-+# The dense EXL3 kernels of src/nemochonk/gpu/nc_exl3_gpu.cu on the host (cuda_host/: the file's launches rewritten
-+# for a C++ compiler, the device emulated with threads) - in a build without a GPU backend, where FP16 is a type.
-+if(Python3_Interpreter_FOUND AND NOT MSVC AND NOT MAYA_ENABLE_CUDA AND NOT MAYA_ENABLE_HIP AND NOT MAYA_ENABLE_SYCL
-+   AND EXISTS "${CMAKE_CURRENT_LIST_DIR}/test_exl3_dense_host.cpp")
-+  include(CheckCXXSourceCompiles)
-+  check_cxx_source_compiles("int main() { _Float16 h = (_Float16) 1.5f; return (int) (float) h - 1; }" NC_HAVE_FLOAT16)
-+  if(NC_HAVE_FLOAT16)
-+    set(_nc_host_cu "${CMAKE_CURRENT_BINARY_DIR}/nc_exl3_gpu_host.cpp")
++# host-side tests for EXL3 kernels (if generated)
++set(_nc_host_cu "${CMAKE_CURRENT_BINARY_DIR}/nc_exl3_gpu_host.cpp")
++if(EXISTS "${CMAKE_CURRENT_LIST_DIR}/cuda_host/rewrite.py" AND
++   EXISTS "${CMAKE_CURRENT_LIST_DIR}/../../src/nemochonk/gpu/nc_exl3_gpu.cu" AND
++   EXISTS "${CMAKE_CURRENT_LIST_DIR}/test_exl3_dense_host.cpp")
++  find_package(Python3 COMPONENTS Interpreter)
++  if(Python3_Interpreter_FOUND)
 +    add_custom_command(
 +      OUTPUT "${_nc_host_cu}"
 +      COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_LIST_DIR}/cuda_host/rewrite.py"
@@ -16060,7 +16061,6 @@ index 46d3fc03..cc42f36c 100644
 +    target_compile_options(nc_test_exl3_dense_host PRIVATE -ffp-contract=off)
 +    set_target_properties(nc_test_exl3_dense_host PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
 +    add_test(NAME nc_test_exl3_dense_host COMMAND $<TARGET_FILE:nc_test_exl3_dense_host>)
-+    # the expert kernels the same way, at the half-integer K too (1.5 / 2.5 / 3.5)
 +    if(EXISTS "${CMAKE_CURRENT_LIST_DIR}/test_exl3_expert_host.cpp")
 +      add_executable(nc_test_exl3_expert_host "${CMAKE_CURRENT_LIST_DIR}/test_exl3_expert_host.cpp" "${_nc_host_cu}")
 +      target_include_directories(nc_test_exl3_expert_host PRIVATE "${CMAKE_CURRENT_LIST_DIR}/cuda_host"
@@ -16082,8 +16082,10 @@ index 46d3fc03..cc42f36c 100644
 +  add_test(NAME nc_test_tf_mtp_pack_self COMMAND $<TARGET_FILE:nc_tf_mtp_pack> --selftest "${CMAKE_CURRENT_BINARY_DIR}")
 +endif()
 +
+ find_package(Python3 COMPONENTS Interpreter)
  if(Python3_Interpreter_FOUND)
-   add_test(NAME nc_test_engine
+   add_test(NAME nc_test_concurrent_drafting
+@@ -62,6 +108,24 @@ if(Python3_Interpreter_FOUND)
             COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_LIST_DIR}/test_engine.py"
                     --engine "$<TARGET_FILE:maya-nemochonk>"
             WORKING_DIRECTORY "${CMAKE_CURRENT_LIST_DIR}/../..")
@@ -16346,7 +16348,7 @@ index 00000000..4ac9e079
 +assert n > 0 and "<<<" not in out, (n, out.count("<<<"))
 +open(sys.argv[2], "w").write("// rewritten from %s by tests/nemochonk/cuda_host/rewrite.py\n" % sys.argv[1].split("/")[-1] + out)
 diff --git a/tests/nemochonk/test_engine.py b/tests/nemochonk/test_engine.py
-index f2e739ea..37f9dc2f 100755
+index c440ffb5..9a5c7f60 100755
 --- a/tests/nemochonk/test_engine.py
 +++ b/tests/nemochonk/test_engine.py
 @@ -11,6 +11,7 @@ from __future__ import annotations
@@ -16393,7 +16395,7 @@ index f2e739ea..37f9dc2f 100755
              subprocess.run(cmd, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
              b = out.read_bytes()
              nv, _ = struct.unpack("<II", b[:8])
-@@ -117,6 +124,32 @@ def main() -> int:
+@@ -128,6 +135,32 @@ def main() -> int:
              print(f"{backend} serve: plain={plain_toks} mtp={mtp_toks} ({dp})")
              ok = ok and len(plain_toks) == 10 and (plain_toks == mtp_toks) and ("ds_offered=" in dp)
  
@@ -20214,15 +20216,15 @@ index 00000000..93185cc6
 +(root / "src/nemochonk/gpu/nc_exl3_gpu.cu").write_text(out)
 +print("lines", out.count("\n"), "core", len(core))
 diff --git a/tools/nemochonk/make_tiny_gguf.py b/tools/nemochonk/make_tiny_gguf.py
-index 6ee19a4f..150c5439 100644
+index d56311ad..416d9062 100644
 --- a/tools/nemochonk/make_tiny_gguf.py
 +++ b/tools/nemochonk/make_tiny_gguf.py
-@@ -92,17 +92,19 @@ def mxfp4_gguf_bytes(tensors, raw_name, scale_name) -> tuple[np.ndarray, tuple]:
- def write_tiny_gguf(out_path: pathlib.Path, seed: int = 0, pattern: str = "M-M*E*E*EME",
-                     write_checkpoint: pathlib.Path | None = None,
+@@ -94,17 +94,19 @@ def write_tiny_gguf(out_path: pathlib.Path, seed: int = 0, pattern: str = "M-M*E
                      mtp: bool = False,
--                    mtp_sidecar: pathlib.Path | None = None) -> dict:
-+                    mtp_sidecar: pathlib.Path | None = None,
+                     mtp_sidecar: pathlib.Path | None = None,
+                     mtp_include_globals: bool = False,
+-                    mtp_perturb_embd: bool = False) -> dict:
++                    mtp_perturb_embd: bool = False,
 +                    mtp_shortcut: bool = True, dims: dict | None = None) -> dict:
 +    """dims: overrides of the synthetic model's sizes (S.make_params arguments, e.g. moe_latent / moe_intermediate)."""
      sharing = ",".join("full" if c == "*" else "off" for c in pattern)
@@ -20241,7 +20243,7 @@ index 6ee19a4f..150c5439 100644
      if write_checkpoint is not None:
          S.write_checkpoint(write_checkpoint, params, seed=seed)
      tensors = S.make_weights(params, seed=seed)
-@@ -208,7 +210,8 @@ def write_tiny_gguf(out_path: pathlib.Path, seed: int = 0, pattern: str = "M-M*E
+@@ -210,7 +212,8 @@ def write_tiny_gguf(out_path: pathlib.Path, seed: int = 0, pattern: str = "M-M*E
          af32(p + "indexer.attn_k.weight", f32_of(tensors, mp + "attention.indexer.wk.weight"))
          af32(p + "indexer.proj.weight", f32_of(tensors, mp + "attention.indexer.weights_proj.weight"))
          af32(p + "ffn_norm.weight", f32_of(tensors, mp + "ffn_norm.weight"))

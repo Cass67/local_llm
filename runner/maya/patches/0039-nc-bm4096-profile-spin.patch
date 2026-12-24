@@ -20,9 +20,10 @@ index 5ec43652..8cab1310 100644
              if (const char * bm_env = std::getenv("MAYA_NC_BATCH_MAX")) {
                  mixed_bcfg.has_explicit_batch_max = true;
                  mixed_bcfg.explicit_batch_max     = std::atoi(bm_env);
-@@ -27937,7 +27937,7 @@ class cuda_backend final : public backend {
+@@ -27922,8 +27922,8 @@ class cuda_backend final : public backend {
          ssd_keep_warm_.stop();   // (MAYA_NC_SSD_KEEP_WARM: no read of the files after this)
-         if (mixed_helper_ && !profile_path_.empty() && mixed_lookups_ > 0) {
+         if (mixed_helper_ && !profile_path_.empty() && mixed_lookups_ > 0 &&
+             env_flag("MAYA_NC_PROFILE_READONLY") != 1) {
              save_expert_profile();
 -        } else if (any_offload_ && !mixed_helper_ && !profile_path_.empty() &&
 +        } else if ((any_offload_ || tp_cpu_) && !mixed_helper_ && !profile_path_.empty() &&

@@ -1,14 +1,11 @@
 diff --git a/src/ds4/ds4_model.cu b/src/ds4/ds4_model.cu
-index 589184fb..38371c37 100644
+index 64e83667..b4dadd66 100644
 --- a/src/ds4/ds4_model.cu
 +++ b/src/ds4/ds4_model.cu
-@@ -1946,13 +1946,15 @@ struct Model::Impl {
-     int mtp_chain_prefix = 0;   // DS4_DSPARK_CHAIN: when > 0, l.mtp rows [0..prefix-1] attend causally (nsel = t + 1)
-     int64_t chain_calls = 0;
+@@ -1985,11 +1985,13 @@ struct Model::Impl {
  #if !defined(MAYA_USE_HIP)
--    // DS4_MTP_GRAPH=1 (opt-in, default OFF): static CUDA graph for host-free mtp.0..2 on d_dev (p0 >= g.win).
-+    // DS4_MTP_GRAPH=1 (opt-in, default OFF): static CUDA graphs for host-free mtp.0..2 on d_dev (p0 >= g.win).
-     cudaGraphExec_t mtp_graph_exec = nullptr;
+     // DS4_MTP_GRAPH=1 (opt-in, default OFF): per-sequence static CUDA graph cache for host-free mtp.0..2 on d_dev.
+     MtpGraphCache<cudaGraphExec_t> mtp_graphs;
 +    cudaGraphExec_t mtp_chain_graph_exec = nullptr;
      int* mtp_pos_d = nullptr;
      int* mtp_pos_h = nullptr;
@@ -19,10 +16,10 @@ index 589184fb..38371c37 100644
  #endif
      struct TreeSpec {
          bool active = false;
-@@ -3525,6 +3527,10 @@ struct Model::Impl {
-             cudaGraphExecDestroy(mtp_graph_exec);
-             mtp_graph_exec = nullptr;
-         }
+@@ -3560,6 +3562,10 @@ struct Model::Impl {
+ #if !defined(MAYA_USE_HIP)
+         if (!devs.empty() && d_dev >= 0 && (size_t) d_dev < devs.size()) cudaSetDevice(devs[(size_t) d_dev].id);
+         mtp_graphs.clear([](cudaGraphExec_t exec) { cudaGraphExecDestroy(exec); });
 +        if (mtp_chain_graph_exec != nullptr) {
 +            cudaGraphExecDestroy(mtp_chain_graph_exec);
 +            mtp_chain_graph_exec = nullptr;
@@ -30,7 +27,7 @@ index 589184fb..38371c37 100644
  #endif
          if (rf_pre.joinable()) rf_pre.join();
          blas_skip.store(true);
-@@ -24376,6 +24382,43 @@ struct Model::Impl {
+@@ -24560,6 +24566,43 @@ struct Model::Impl {
                      return false;
                  }
              cudaSetDevice(hd.id);
@@ -74,7 +71,7 @@ index 589184fb..38371c37 100644
          } else {
              for (int m = (int) hg.size() - 1; m >= 0; --m) {
                  Dev& e = devs[(size_t) hg[(size_t) m]];
-@@ -24607,14 +24650,23 @@ struct Model::Impl {
+@@ -24791,14 +24834,23 @@ struct Model::Impl {
              const char* e = ds4_env("DS4_DSPARK_CHAIN_SCALE");
              return (e != nullptr && *e) ? (float) std::atof(e) : 0.90f;
          }();
@@ -101,7 +98,7 @@ index 589184fb..38371c37 100644
                  ++chain_calls;
                  const int T2 = 2 * T;
                  int tk2[kWin];
-@@ -24625,28 +24677,96 @@ struct Model::Impl {
+@@ -24809,28 +24861,96 @@ struct Model::Impl {
                  for (int t = 0; t < T2; ++t)
                      std::memcpy(h_emb + (size_t) t * D, embed_pinned + (size_t) tk2[t] * D, (size_t) D * 2);
                  CK(cudaMemcpyAsync(d.emb_rows, h_emb, (size_t) T2 * D * 2, cudaMemcpyHostToDevice, d.st));
@@ -218,7 +215,7 @@ index 589184fb..38371c37 100644
                  unsigned xsq2 = 0;
                  if (d_dev != head_dev || groups[(size_t) hd.grp].mem.size() > 1) {
                      if (xh) {
-@@ -24679,79 +24799,196 @@ struct Model::Impl {
+@@ -24863,79 +24983,196 @@ struct Model::Impl {
                  const int seed2 = tok[T];   // d4 seeds block 2's Markov chain
                  h_idx[0] = seed2;
                  const int nm = (int) hg.size();
@@ -469,7 +466,7 @@ index 589184fb..38371c37 100644
                  for (int i = 0; i < T; ++i) {
                      out.push_back(h_idx[i + 1]);
                      conf.push_back(std::min(0.99f, h_w[i] * chain_scale));
-@@ -36822,8 +37059,8 @@ struct Model::Impl {
+@@ -37013,8 +37250,8 @@ struct Model::Impl {
          }
          if (rtime.n_verify > 0 || rtime.n_draft > 0) {
              std::fprintf(stderr,

@@ -1,8 +1,8 @@
 diff --git a/src/ds4/ds4_main.cpp b/src/ds4/ds4_main.cpp
-index 073da5b7..b39878b6 100644
+index e7eff20d..aba5809b 100644
 --- a/src/ds4/ds4_main.cpp
 +++ b/src/ds4/ds4_main.cpp
-@@ -1418,6 +1418,22 @@ int serve(maya::ds4::Model& m, const std::string& eos_list, bool spec, float con
+@@ -1444,6 +1444,22 @@ int serve(maya::ds4::Model& m, const std::string& eos_list, bool spec, float con
                       std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count());
          return true;
      };
@@ -25,7 +25,7 @@ index 073da5b7..b39878b6 100644
      if (slot_max > 0) {
          slot_dir = std::getenv("MAYA_DS4_SLOT_DIR") ? std::filesystem::path(std::getenv("MAYA_DS4_SLOT_DIR"))
                                                        : std::filesystem::path(pack) / "slots";
-@@ -1622,6 +1638,7 @@ int serve(maya::ds4::Model& m, const std::string& eos_list, bool spec, float con
+@@ -1649,6 +1665,7 @@ int serve(maya::ds4::Model& m, const std::string& eos_list, bool spec, float con
          size_t next_cut = 0;                     // (the next of them)
          // the tail point the read stops at (-1: none) and what the read spent before it and after it (TailCost)
          int64_t tail_at = -1;
@@ -33,9 +33,9 @@ index 073da5b7..b39878b6 100644
          double ms_main = 0.0, ms_tail = 0.0;
          bool tail_batched = false;
      };
-@@ -1921,6 +1938,28 @@ int serve(maya::ds4::Model& m, const std::string& eos_list, bool spec, float con
-                              m.marks_cap(), (double) m.check_bytes() / 1e6);
-             said = true;
+@@ -2021,6 +2038,28 @@ int serve(maya::ds4::Model& m, const std::string& eos_list, bool spec, float con
+                 }
+             }
          }
 +        // learned start (MAYA_DS4_LEARN_STARTS=1): first token where this prompt parts from the furthest known state
 +        P.learn_at = -1;
@@ -62,7 +62,7 @@ index 073da5b7..b39878b6 100644
          P.next_cut = 0;
          if (!cuts.empty() && cuts[0].pos == (int64_t) from) m.mark(cuts[P.next_cut++].shared);   // (the state as it is)
          return true;
-@@ -1976,10 +2015,11 @@ int serve(maya::ds4::Model& m, const std::string& eos_list, bool spec, float con
+@@ -2076,10 +2115,11 @@ int serve(maya::ds4::Model& m, const std::string& eos_list, bool spec, float con
              //  CPU lane's experts streamed for it: a point near the prompt's tail read alone cost as much as the rest)
              std::vector<std::pair<int64_t, bool>> inner;
              const size_t rest = total - P.done;
@@ -78,7 +78,7 @@ index 073da5b7..b39878b6 100644
              if (P.next_cut < P.cuts.size() && !start_kept && rest <= (size_t) m.feed_unit() &&
                  rest <= piece - (P.done - start)) {
                  const size_t span = last_window ? (rest > 1 ? rest - 1 : 0) : rest;
-@@ -2062,6 +2102,10 @@ int serve(maya::ds4::Model& m, const std::string& eos_list, bool spec, float con
+@@ -2162,6 +2202,10 @@ int serve(maya::ds4::Model& m, const std::string& eos_list, bool spec, float con
                  bool pic = false;
                  for (const Pic& q : P.pics) pic = pic || (size_t) q.start < P.done;
                  if (sh && P.from == 0 && P.next_cut == 0 && !pic) prefix_keep();

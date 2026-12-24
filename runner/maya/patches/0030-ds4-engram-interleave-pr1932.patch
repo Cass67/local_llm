@@ -1,8 +1,8 @@
 diff --git a/src/ds4/ds4_engram_io.hpp b/src/ds4/ds4_engram_io.hpp
-index ee7b15af..9e8e6163 100644
+index cfeb2143..e225d813 100644
 --- a/src/ds4/ds4_engram_io.hpp
 +++ b/src/ds4/ds4_engram_io.hpp
-@@ -40,6 +40,128 @@ inline int64_t now_ns() {
+@@ -42,6 +42,128 @@ inline int64_t now_ns() {
          .count();
  }
  
@@ -131,9 +131,9 @@ index ee7b15af..9e8e6163 100644
  /// Rows already fetched: key -> `bytes` of payload, at most `cap` rows (grown on demand in blocks), clock eviction.
  /// Not thread-safe (the caller locks).
  class EgRowCache {
-@@ -170,9 +292,20 @@ public:
-         os::close_fd(fd);
-         if (raw == MAP_FAILED) { err = "Engram RAM: mmap failed"; return false; }
+@@ -170,6 +292,16 @@ public:
+         }
+         void* raw = ::mmap(nullptr, length, PROT_READ, MAP_SHARED, (int) fd, (off_t) begin);
          uint8_t* base = (uint8_t*) raw;
 +        const char* il_env = std::getenv("DS4_ENGRAM_INTERLEAVE");
 +        const bool want_interleave = il_env != nullptr && std::atoi(il_env) != 0;
@@ -145,25 +145,36 @@ index ee7b15af..9e8e6163 100644
 +#else
 +        (void) want_interleave;
 +#endif
-         const size_t chunk = 256ull << 20;
-         for (size_t pos = 0; pos < length; pos += chunk) {
--            if (::mlock(base + pos, std::min(chunk, length - pos)) != 0) {
-+            const size_t clen = std::min(chunk, length - pos);
-+            if (::mlock(base + pos, clen) != 0) {
-                 // (#836: the distro default of 8 MB fails at the first chunk; say what the limit is and the durable fix)
-                 std::string lim = "unknown";
-                 struct rlimit rl{};
-@@ -184,10 +317,20 @@ public:
-                       "/etc/security/limits.d/ and log in again)";
-                 ::munlock(base, length); ::munmap(base, length); return false;
-             }
+         const size_t chunk = EngramPinPlan::kChunk;
+         auto lock_failed = [&](int code) {
+             // (#836: the distro default of 8 MB fails at the first chunk; say what the limit is and the durable fix)
+@@ -211,6 +343,10 @@ public:
+             int lock_error = 0;
+             auto pin = [&](size_t pos, size_t size) {
+                 if (::mlock(base + pos, size) != 0) { lock_error = errno; return false; }
 +#if defined(__linux__) && defined(SYS_get_mempolicy) && defined(SYS_set_mempolicy) && defined(SYS_move_pages)
-+            if (il_guard && il_guard->active() && clen >= (4ull << 20))
-+                eg_interleave_chunk(base, begin, pos, clen, (size_t) page, il_guard->nodes, move_ok, moved_pages);
++                if (il_guard && il_guard->active() && size >= (4ull << 20))
++                    eg_interleave_chunk(base, begin, pos, size, (size_t) page, il_guard->nodes, move_ok, moved_pages);
 +#endif
-             if ((pos / chunk) % 32 == 0 || pos + chunk >= length)
-                 std::fprintf(stderr, "ds4: Engram RAM file %d locked %.2f / %.2f GB\n", file,
-                              (double) std::min(pos + chunk, length) / 1e9, (double) length / 1e9);
+                 progress(pos);
+                 return true;
+             };
+@@ -230,13 +366,24 @@ public:
+             os::close_fd(fd);
+             if (raw == MAP_FAILED) { err = "Engram RAM: mmap failed"; return false; }
+             for (size_t pos = 0; pos < length; pos += chunk) {
+-                if (::mlock(base + pos, std::min(chunk, length - pos)) != 0) {
++                const size_t clen = std::min(chunk, length - pos);
++                if (::mlock(base + pos, clen) != 0) {
+                     lock_failed(errno);
+                     ::munlock(base, length); ::munmap(base, length); return false;
+                 }
++#if defined(__linux__) && defined(SYS_get_mempolicy) && defined(SYS_set_mempolicy) && defined(SYS_move_pages)
++                if (il_guard && il_guard->active() && clen >= (4ull << 20))
++                    eg_interleave_chunk(base, begin, pos, clen, (size_t) page, il_guard->nodes, move_ok, moved_pages);
++#endif
+                 progress(pos);
+             }
          }
 +#if defined(__linux__) && defined(SYS_get_mempolicy) && defined(SYS_set_mempolicy)
 +        if (il_guard && il_guard->active())
