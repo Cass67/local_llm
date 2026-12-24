@@ -3553,12 +3553,13 @@
             "HY4_HOT_FILE": "/mnt/models/hy4.1-flash-angelslim/maya-hy4/expert-hot.bin",
             "HY4_KV_GROW": "1",
             "MAYA_HY4_SLOT_KEEP": "1",
-            "HY4_TP_STAGE_REUSE": "1",
             "HY4_ATTN_WMMA": "1",
             "HY4_RDNA_FUSED": "1",
             "HY4_ATTN_WIN_WMMA": "1",
             "HY4_STREAM_PIPE": "1",
-            "HY4_FUSED_MIN_T": "32"
+            "HY4_FUSED_MIN_T": "32",
+            "HY4_TP_PSTREAM": "1",
+            "HY4_TP_PSTREAM_ASYNC": "1"
           }
         }
       }
