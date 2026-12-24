@@ -1,0 +1,649 @@
+diff --git a/src/ds4/ds4_iq.cu b/src/ds4/ds4_iq.cu
+index 0175853c..48c4bf32 100644
+--- a/src/ds4/ds4_iq.cu
++++ b/src/ds4/ds4_iq.cu
+@@ -1920,6 +1920,112 @@ __global__ void __launch_bounds__(kThreads) mv_heads_reg_kernel(const MvJob b0,
+     mv_reg_body<NC, NS>(b, (int) blockIdx.x, (int) gridDim.x);
+ }
+ 
++template <int NC, int LPR>
++__device__ __forceinline__ void warp_sum_cols_lpr(float (&v)[NC]) {
++#pragma unroll
++    for (int o = LPR / 2; o > 0; o >>= 1) {
++        float t[NC];
++#pragma unroll
++        for (int c = 0; c < NC; ++c) t[c] = __shfl_xor_sync(0xffffffffu, v[c], o);
++#pragma unroll
++        for (int c = 0; c < NC; ++c) {
++#if DS4_IQ_STRICT_FP
++            v[c] = fadd_no_fma(v[c], t[c]);
++#else
++            v[c] += t[c];
++#endif
++        }
++    }
++}
++template <int NC, int RW>
++__device__ __forceinline__ void mv_reg_short_body(const MvJob& b, int bx, int nbx) {
++    constexpr int LPR = 32 / RW;
++    const int warp = threadIdx.x >> 5, lane = threadIdx.x & 31, nw = (int) blockDim.x >> 5;
++    const int sub_r = lane / LPR, kb = lane & (LPR - 1);
++    const int nsb = b.k / 32;
++    const int rpb = nw * RW;
++    const int R = (b.n + rpb * nbx - 1) / (rpb * nbx);
++    int row_base = bx * rpb * R + warp * RW;
++    if (row_base >= b.n) return;
++    int4 xa[NC], xb[NC];
++    float xs[NC];
++    const bool live_k = kb < nsb;
++#pragma unroll
++    for (int c = 0; c < NC; ++c) {
++        const bool in = live_k && c < b.ncol;
++        const int4* xp = (const int4*) (b.xq + (size_t) (in ? c : 0) * b.k + (size_t) (in ? kb : 0) * 32);
++        xa[c] = in ? xp[0] : make_int4(0, 0, 0, 0);
++        xb[c] = in ? xp[1] : make_int4(0, 0, 0, 0);
++        xs[c] = in ? b.xd[(size_t) c * nsb + kb] : 0.0f;
++    }
++    for (int i = 0; i < R && row_base < b.n; ++i, row_base += rpb) {
++        const int row = row_base + sub_r;
++        const bool live = row < b.n && live_k;
++        const uint8_t* bp = b.w + (size_t) (row < b.n ? row : 0) * b.ld + (size_t) (live_k ? kb : 0) * 34;
++        const uint32_t od = (uint32_t) ((uintptr_t) bp & 2u);
++        const uint32_t* m = (const uint32_t*) (bp - od);
++        uint32_t wr[9];
++#pragma unroll
++        for (int t = 0; t < 9; ++t) wr[t] = live ? m[t] : 0u;
++        float acc[NC];
++#pragma unroll
++        for (int c = 0; c < NC; ++c) acc[c] = 0.0f;
++        if (live) {
++            const float d = __half2float(__ushort_as_half((uint16_t) (od ? wr[0] >> 16 : wr[0] & 0xffffu)));
++            int qv[8];
++#pragma unroll
++            for (int t = 0; t < 8; ++t) qv[t] = (int) (od ? wr[t + 1] : (wr[t] >> 16) | (wr[t + 1] << 16));
++#pragma unroll
++            for (int c = 0; c < NC; ++c) {
++                if (c < b.ncol) {
++                    const int4 a4 = xa[c], b4 = xb[c];
++                    const int p0 = __dp4a(qv[0], a4.x, 0), p1 = __dp4a(qv[1], a4.y, 0), p2 = __dp4a(qv[2], a4.z, 0),
++                              p3 = __dp4a(qv[3], a4.w, 0), p4 = __dp4a(qv[4], b4.x, 0), p5 = __dp4a(qv[5], b4.y, 0),
++                              p6 = __dp4a(qv[6], b4.z, 0), p7 = __dp4a(qv[7], b4.w, 0);
++                    acc[c] = fmaf(xs[c], fmul_no_fma(d, (float) (((p0 + p1) + (p2 + p3)) + ((p4 + p5) + (p6 + p7)))),
++                                  acc[c]);
++                }
++            }
++        }
++        warp_sum_cols_lpr<NC, LPR>(acc);
++        if (kb == 0 && row < b.n) {
++#pragma unroll
++            for (int c = 0; c < NC; ++c)
++                if (c < b.ncol) b.y[c * b.ycs + row] = b.alpha * acc[c] + (b.bias != nullptr ? b.bias[row] : 0.0f);
++        }
++    }
++}
++template <int NC, int RW>
++__global__ void __launch_bounds__(kThreads) mv_reg_short_kernel(const Jobs J, const MvRegSplit S) {
++    pdl_wait();
++    pdl_trigger();
++    int j = 0;
++#pragma unroll
++    for (int i = 1; i < kMaxJobs; ++i) j += (int) blockIdx.x >= S.b[i] ? 1 : 0;
++    MvJob b = J.j[0];
++    int b0 = S.b[0], b1 = S.b[1];
++#pragma unroll
++    for (int i = 1; i < kMaxJobs; ++i)
++        if (j == i) {
++            b = J.j[i];
++            b0 = S.b[i];
++            b1 = S.b[i + 1];
++        }
++    mv_reg_short_body<NC, RW>(b, (int) blockIdx.x - b0, b1 - b0);
++}
++template <int NC, int RW>
++__global__ void __launch_bounds__(kThreads) mv_heads_reg_short_kernel(const MvJob b0, size_t w_st, size_t xq_st,
++                                                                      size_t xd_st, size_t y_st) {
++    pdl_wait();
++    pdl_trigger();
++    MvJob b = b0;
++    b.w += (size_t) blockIdx.y * w_st;
++    b.xq += (size_t) blockIdx.y * xq_st;
++    b.xd += (size_t) blockIdx.y * xd_st;
++    b.y += (size_t) blockIdx.y * y_st;
++    mv_reg_short_body<NC, RW>(b, (int) blockIdx.x, (int) gridDim.x);
++}
++
+ // mv_heads_kernel with RW short rows a warp, 32 / RW lanes a row - for heads whose rows are at most 32 / RW sub-blocks
+ // (Hy4's attention k_b: 6, v_b: 16), where mv_heads_kernel leaves the lanes past a row's end idle at 0.0f and a warp
+ // does one row's few loads at a time.  Each live lane keeps its one sub-block (the same decode, sub_dot and fmaf onto
+@@ -2749,6 +2855,75 @@ static bool mv_heads_reg_launch(const MvJob& b, int H, size_t ws, size_t xs, siz
+ #undef MR_
+     return false;
+ }
++template <int NC, int RW, bool HEADS>
++static int mv_reg_short_fit() {
++    constexpr int kDev = 64;
++    static std::atomic<int> fit[kDev];
++    int dev = 0;
++    if (cudaGetDevice(&dev) != cudaSuccess || dev < 0 || dev >= kDev) dev = 0;
++    int f = fit[dev].load(std::memory_order_relaxed);
++    if (f > 0) return f;
++    cudaDeviceProp p{};
++    const int sms = cudaGetDeviceProperties(&p, dev) == cudaSuccess && p.multiProcessorCount > 0 ? p.multiProcessorCount : 32;
++    int nb = 1;
++    cudaError_t e;
++    if constexpr (HEADS)
++        e = cudaOccupancyMaxActiveBlocksPerMultiprocessor(&nb, mv_heads_reg_short_kernel<NC, RW>, mv_reg_threads(), 0);
++    else e = cudaOccupancyMaxActiveBlocksPerMultiprocessor(&nb, mv_reg_short_kernel<NC, RW>, mv_reg_threads(), 0);
++    if (e != cudaSuccess) (void) cudaGetLastError();
++    f = sms * std::max(1, nb);
++    fit[dev].store(f, std::memory_order_relaxed);
++    return f;
++}
++template <int NC, int RW>
++static void mv_reg_short_go(const Jobs& J, int nj, cudaStream_t s) {
++    const int fit = mv_reg_short_fit<NC, RW, false>(), rpb = (mv_reg_threads() / 32) * RW;
++    long long rows = 0;
++    for (int i = 0; i < nj; ++i) rows += J.j[i].n;
++    MvRegSplit S{};
++    int at = 0;
++    for (int i = 0; i < kMaxJobs; ++i) {
++        S.b[i] = at;
++        if (i < nj) {
++            const int r8 = (J.j[i].n + rpb - 1) / rpb;
++            at += std::max(1, std::min(r8, (int) ((long long) fit * J.j[i].n / std::max(1LL, rows))));
++        }
++    }
++    S.b[kMaxJobs] = at;
++    for (int i = nj; i <= kMaxJobs; ++i) S.b[i] = at;
++    pdl_launch(mv_reg_short_kernel<NC, RW>, dim3((unsigned) at), mv_reg_threads(), 0, s, J, S);
++}
++template <int RW>
++static bool mv_reg_short_launch(const Jobs& J, int nj, int max_c, cudaStream_t s) {
++#define MRS_(NC) { mv_reg_short_go<NC, RW>(J, nj, s); return true; }
++    if (max_c <= 1) MRS_(1)
++    if (max_c <= 2) MRS_(2)
++    if (max_c <= 3) MRS_(3)
++    if (max_c <= 4) MRS_(4)
++    if (max_c <= 5) MRS_(5)
++    if (max_c <= 6) MRS_(6)
++    if (max_c <= 8) MRS_(8)
++#undef MRS_
++    return false;
++}
++template <int RW>
++static bool mv_heads_reg_short_launch(const MvJob& b, int H, size_t ws, size_t xs, size_t ds, size_t ys, cudaStream_t s) {
++#define MRS_(NC) { const int rpb = (mv_reg_threads() / 32) * RW, r8 = (b.n + rpb - 1) / rpb;                               \
++                   const unsigned gx = (unsigned) std::max(1, std::min(r8, mv_reg_short_fit<NC, RW, true>() / std::max(1, H))); \
++                   pdl_launch(mv_heads_reg_short_kernel<NC, RW>, dim3(gx, (unsigned) H), mv_reg_threads(), 0, s, b, ws, xs, ds, \
++                              ys);                                                                                          \
++                   return true; }
++    if (b.ncol <= 1) MRS_(1)
++    if (b.ncol <= 2) MRS_(2)
++    if (b.ncol <= 3) MRS_(3)
++    if (b.ncol <= 4) MRS_(4)
++    if (b.ncol <= 5) MRS_(5)
++    if (b.ncol <= 6) MRS_(6)
++    if (b.ncol <= 8) MRS_(8)
++#undef MRS_
++    return false;
++}
++
+ // (a window of 9 to 16 columns in two launches - the first 8, then the rest - where one launch would be the 16-column
+ //  kernel's: a row a warp, every column's activations read again for each row, a window of 10 tokens 28 ms where one
+ //  of 8 is 18.5 on eight RTX 5060 Ti.  A column's sums are its own, whatever goes beside it: the same bits.
+@@ -2785,6 +2960,8 @@ void mv_nc(const Jobs& J, int nj, int max_n, int max_c, cudaStream_t s, bool wid
+         if (wide && mv_reg_on() && max_c <= 8 && max_c >= mv_reg_min()) {
+             int max_k = 0;
+             for (int i = 0; i < nj; ++i) max_k = std::max(max_k, J.j[i].k);
++            if (max_k <= 256 && mv_reg_short_launch<4>(J, nj, max_c, s)) return;
++            if (max_k > 256 && max_k <= 512 && mv_reg_short_launch<2>(J, nj, max_c, s)) return;
+             if (max_k <= 1024 && mv_reg_launch<1>(J, nj, max_c, s)) return;
+             if (max_k > 1024 && max_k <= 2048 && mv_reg_launch<2>(J, nj, max_c, s)) return;
+             if (max_k > 2048 && max_k <= 3072 && mv_reg_launch<3>(J, nj, max_c, s)) return;
+@@ -3010,6 +3187,8 @@ void mv_heads_nc(const MvJob& b, int H, size_t ws, size_t xs, size_t ds, size_t
+     const dim3 grid((unsigned) ((b.n + kWarps - 1) / kWarps), (unsigned) H);
+     if constexpr (T == kQ8_0)
+         if (wide && mv_reg_on() && b.ncol <= 8 && b.ncol >= mv_reg_min()) {
++            if (b.k <= 256 && mv_heads_reg_short_launch<4>(b, H, ws, xs, ds, ys, s)) return;
++            if (b.k > 256 && b.k <= 512 && mv_heads_reg_short_launch<2>(b, H, ws, xs, ds, ys, s)) return;
+             if (b.k <= 1024 && mv_heads_reg_launch<1>(b, H, ws, xs, ds, ys, s)) return;
+             if (b.k > 1024 && b.k <= 2048 && mv_heads_reg_launch<2>(b, H, ws, xs, ds, ys, s)) return;
+             if (b.k > 2048 && b.k <= 3072 && mv_heads_reg_launch<3>(b, H, ws, xs, ds, ys, s)) return;
+diff --git a/src/hy4/hy4_model.cu b/src/hy4/hy4_model.cu
+index 53e25bdd..921c14e1 100644
+--- a/src/hy4/hy4_model.cu
++++ b/src/hy4/hy4_model.cu
+@@ -6546,9 +6546,16 @@ struct Model::Impl {
+         //  the window's rows and v_b reads KL = 512 quantized values a head)
+         const bool vb8 = f8 && KL == 512 && l.v_b.k == KL && l.v_b.type != kF32 && l.v_b.type != kBF16;
+         bool vb_pre = false;
++        bool ix_joined = true;
+         if (l.ix) {
+             // the indexer: its query, the window's pooling rows, the groups they complete, every token's picks
+             const int D = g.ix_dim, IH = g.ix_heads, KP = g.ix_kpool;
++            const int npool_ld = (int) (o.max_ctx / KP + 1), maxk = g.ix_top_k + KP;
++            const int top = g.ix_top_k / KP - 1;
++            // Deterministic ix_all fast-path (pos < ix_top_k): ix_select picks [0..pos] without reading scores.
++            // Skip query-side indexer GEMVs (ix_q_b, rope(iq), ix_proj, ix_score) while still updating l.ivg/l.pooled
++            // on s4 so longer context transitions seamlessly.
++            const bool ix_all = !dump && !inject && !ix_check && ((p0 + T - 1) / KP <= top);
+             Gpu gi = gp;   // (the indexer's view: its stream and its GEMVs' int8 scratch when forked, else gp's)
+             if (fork) {
+                 gi.s = gp.s4;
+@@ -6557,9 +6564,12 @@ struct Model::Impl {
+             }
+             const cudaStream_t si = gi.s;
+             bool joined = !fork;
+-            // (forked: qr's int8 rows are the norm's second copy; ik's are its norm's own, forked or not)
+-            ok = ok && mm(gi, l.ix_q_b, gp.qr, g.q_lora, T, gp.iq, (size_t) IH * D, 1.0f, fork && fork8 && qr_pre);
+-            k::rope(gp.iq, T, IH, D, (size_t) IH * D, D - R, R, gp.pos, l.base, si);
++            ix_joined = joined;
++            if (!ix_all) {
++                // (forked: qr's int8 rows are the norm's second copy; ik's are its norm's own, forked or not)
++                ok = ok && mm(gi, l.ix_q_b, gp.qr, g.q_lora, T, gp.iq, (size_t) IH * D, 1.0f, fork && fork8 && qr_pre);
++                k::rope(gp.iq, T, IH, D, (size_t) IH * D, D - R, R, gp.pos, l.base, si);
++            }
+             const bool ik_pre = k::rmsnorm(gp.ik, D, T, D, l.ix_k_norm, g.eps, gp.ik, D, si, q8o(f8, gi.xq, gi.xd));
+             dbg("indexer_k", l.il, gp, gp.ik, T, D);
+             ok = ok && mm_multi(gi, {{&l.ix_val, gp.ivt, (size_t) 2 * D}, {&l.ix_gate, gp.ivt + D, (size_t) 2 * D}}, gp.ik,
+@@ -6572,15 +6582,15 @@ struct Model::Impl {
+             if (g1 > g0)
+                 k::ix_pool(l.ivg, ring, (int) g0, (int) (g1 - g0), KP, D, l.ix_ape, l.ix_pnorm, g.eps, R, l.base,
+                            l.pooled, si, kv_8bit());
+-            ok = ok && mm(gi, l.ix_proj, gp.xa, E, T, gp.wt, IH, 1.0f / std::sqrt((float) D * IH));
+-            dbg("indexer_weights", l.il, gp, gp.wt, T, IH);
++            if (!ix_all) {
++                ok = ok && mm(gi, l.ix_proj, gp.xa, E, T, gp.wt, IH, 1.0f / std::sqrt((float) D * IH));
++                dbg("indexer_weights", l.il, gp, gp.wt, T, IH);
++            }
+             if (!kv_8bit()) dbg("indexer_pool_k", l.il, gp, l.pooled, (size_t) g1, D);
+             part(gp, "attn: the indexer's projections and pools", T);
+-            const int npool_ld = (int) (o.max_ctx / KP + 1), maxk = g.ix_top_k + KP;
+-            const int top = g.ix_top_k / KP - 1;
+             // the prompt path's scores as GEMMs past ix_gemm_from (ix_score_gemm): the pooled keys in F16 for them -
+             // an 8-bit cache's are, an F32 cache's rounded into wband once a call (the pools the chunk sees)
+-            const bool gemm = ix_gemm != 0 && T > W && p0 + T > (int64_t) ix_gemm_from && (ix_gemm == 16 || !kv_8bit()) &&
++            const bool gemm = !ix_all && ix_gemm != 0 && T > W && p0 + T > (int64_t) ix_gemm_from && (ix_gemm == 16 || !kv_8bit()) &&
+                               (kv_8bit() || ix_gemm == 32 || (size_t) (last / KP + 1) * D <= gp.wband_n);
+             const uint16_t* pk16 = (const uint16_t*) l.pooled;
+             if (gemm && ix_gemm == 16 && !kv_8bit()) {
+@@ -6589,6 +6599,12 @@ struct Model::Impl {
+             }
+             // a sub-batch's picks (tokens t0 .. t0 + ts - 1, each seeing more than `top` pools): scores, then the top
+             auto pick = [&](int t0, int ts) {
++                if (ix_all) {
++                    // Direct contiguous selection on main stream s (independent of s4's pool update)
++                    k::ix_select(gp.score, npool_ld, ts, gp.pos + t0, KP, top, gp.keys + (size_t) t0 * maxk, maxk,
++                                 gp.knk + t0, s);
++                    return;
++                }
+                 const int n_pool = (hs_capturing && T <= W) ? hs_cap_npool : (int) ((p0 + t0 + ts - 1) / KP);
+                 const bool by_gemm = gemm && p0 + t0 >= (int64_t) ix_gemm_from &&
+                                      ix_score_gemm(l, gp, t0, ts, n_pool, npool_ld, pk16);
+@@ -6810,10 +6826,11 @@ struct Model::Impl {
+                     }
+                     pick(t0, ts);
+                     part(gp, "attn: the indexer's scores and picks", T);
+-                    if (!joined) {   // (the indexer forked - a token window: its picks made, the attention after them)
++                    if (!joined && !ix_all) {   // (the indexer forked - a token window: its picks made, the attention after them)
+                         CK(cudaEventRecord(gp.evj, gp.s4));
+                         CK(cudaStreamWaitEvent(s, gp.evj, 0));
+                         joined = true;
++                        ix_joined = true;
+                     }
+                     attend(t0, ts);
+                     part(gp, "attn: gathering kernel", T);
+@@ -6875,6 +6892,10 @@ struct Model::Impl {
+                                            q8o(f8 && (H * g.v_mla) % 32 == 0 && l.wo.k == H * g.v_mla, gp.xq, gp.xd));
+         dbg("attn_gated", l.il, gp, gp.ob, T, (size_t) H * g.v_mla);
+         ok = ok && mm(gp, l.wo, gp.ob, (size_t) H * g.v_mla, T, gp.y, E, 1.0f, wo_pre);
++        if (!ix_joined) {
++            CK(cudaEventRecord(gp.evj, gp.s4));
++            CK(cudaStreamWaitEvent(s, gp.evj, 0));
++        }
+         part(gp, "attn: gate and output", T);
+         if (!ok) err = "layer " + std::to_string(l.il) + ": a GEMV the kernels do not take";
+         return ok;
+diff --git a/src/hy4/hy4_tp.cpp b/src/hy4/hy4_tp.cpp
+index 21147c74..e0a9ad1d 100644
+--- a/src/hy4/hy4_tp.cpp
++++ b/src/hy4/hy4_tp.cpp
+@@ -111,9 +111,9 @@ void Crew::wait() {
+ namespace {
+ constexpr size_t kTile = 1024;   // (values a pass of the parts: an accumulator in L1)
+ const char* const kPerEnv = std::getenv("HY4_SUM_PER");
+-const size_t kPerThread = kPerEnv ? (size_t) std::atol(kPerEnv) : (size_t) 2048;   // (values a thread takes at least:
++const size_t kPerThread = kPerEnv ? (size_t) std::atol(kPerEnv) : (size_t) 3072;   // (values a thread takes at least:
+                                                                                     //  below it fewer threads join)
+-constexpr double kSpinS = 0.005;      // (a helper spins this long after its last sum, then sleeps)
++constexpr double kSpinS = 0.025;      // (a helper spins this long after its last sum, staying warm across P2P windows)
+ constexpr size_t kAddTeam = 65536;    // (add(): values from which the helpers join)
+ }  // namespace
+ 
+@@ -121,10 +121,11 @@ Summer::Summer(int helpers, const std::vector<int>& cpus) {
+     for (int h = 1; h <= helpers; ++h)
+         th_.emplace_back([this, h, cpus] {
+             pin_to(cpus);
+-            unsigned seen = 0;
++            uint64_t seen = 0;
+             auto last = std::chrono::steady_clock::now();
+             for (;;) {
+-                const unsigned gg = gen_.load(std::memory_order_acquire);
++                const uint64_t ga = gen_act_.load(std::memory_order_acquire);
++                const uint64_t gg = ga >> 16;
+                 if (quit_.load(std::memory_order_relaxed)) return;
+                 if (gg == seen) {
+                     if (std::chrono::duration<double>(std::chrono::steady_clock::now() - last).count() < kSpinS) {
+@@ -132,20 +133,25 @@ Summer::Summer(int helpers, const std::vector<int>& cpus) {
+                         //  PAUSE is ~140 cycles - longer than a token window's whole sum, which waits for the last helper)
+                         for (int i = 0; i < 64; ++i) {
+                             HY4_PAUSE();
+-                            if (gen_.load(std::memory_order_acquire) != seen) break;
++                            if ((gen_act_.load(std::memory_order_acquire) >> 16) != seen) break;
+                         }
+                         continue;
+                     }
+-                    std::unique_lock<std::mutex> lk(mu_);
+-                    cv_.wait_for(lk, std::chrono::milliseconds(50),
+-                                 [&] { return quit_.load() || gen_.load() != seen; });
++                    sleeping_.fetch_add(1, std::memory_order_seq_cst);
++                    {
++                        std::unique_lock<std::mutex> lk(mu_);
++                        cv_.wait_for(lk, std::chrono::milliseconds(50),
++                                     [&] { return quit_.load() || (gen_act_.load() >> 16) != seen; });
++                    }
++                    sleeping_.fetch_sub(1, std::memory_order_relaxed);
+                     continue;
+                 }
+                 seen = gg;
+-                // (every helper takes part in every threaded sum - an empty range past n - so the job's fields are
+-                //  only rewritten after each one has read them)
+-                run(std::min(n_, per_ * (size_t) h), std::min(n_, per_ * (size_t) (h + 1)));
+-                done_.fetch_add(1, std::memory_order_release);
++                const int act = (int) (ga & 0xffffu);
++                if (h < act) {
++                    run(std::min(n_, per_ * (size_t) h), std::min(n_, per_ * (size_t) (h + 1)));
++                    done_.fetch_add(1, std::memory_order_release);
++                }
+                 last = std::chrono::steady_clock::now();
+             }
+         });
+@@ -356,6 +362,184 @@ bool Summer::stream(float* dst, const float* parts, int n_parts, size_t stride,
+     if (t_last != nullptr) *t_last = t_last_;
+     return !stop_.load(std::memory_order_relaxed);
+ }
++#if HY4_X86
++__attribute__((target("avx2"))) void bf16_load_avx2(const uint16_t* src, float* dst, size_t m) {
++    size_t k = 0;
++    for (; k + 8 <= m; k += 8) {
++        const __m128i h = _mm_loadu_si128((const __m128i*) (src + k));
++        const __m256i u = _mm256_slli_epi32(_mm256_cvtepu16_epi32(h), 16);
++        _mm256_storeu_ps(dst + k, _mm256_castsi256_ps(u));
++    }
++    for (; k < m; ++k) {
++        const uint32_t u = (uint32_t) src[k] << 16;
++        std::memcpy(dst + k, &u, 4);
++    }
++}
++__attribute__((target("avx2"))) void bf16_add_avx2(const uint16_t* src, float* acc, size_t m) {
++    size_t k = 0;
++    for (; k + 8 <= m; k += 8) {
++        const __m128i h = _mm_loadu_si128((const __m128i*) (src + k));
++        const __m256 v = _mm256_castsi256_ps(_mm256_slli_epi32(_mm256_cvtepu16_epi32(h), 16));
++        _mm256_storeu_ps(acc + k, _mm256_add_ps(_mm256_loadu_ps(acc + k), v));
++    }
++    for (; k < m; ++k) {
++        const uint32_t u = (uint32_t) src[k] << 16;
++        float v;
++        std::memcpy(&v, &u, 4);
++        acc[k] += v;
++    }
++}
++__attribute__((target("avx2"))) void bf16_store_avx2(const float* acc, uint16_t* dst, size_t m) {
++    const __m256i c7fff = _mm256_set1_epi32(0x7fff);
++    const __m256i c1 = _mm256_set1_epi32(1);
++    const __m256i mask = _mm256_set1_epi32(0xffff);
++    size_t k = 0;
++    for (; k + 8 <= m; k += 8) {
++        __m256i u = _mm256_castps_si256(_mm256_loadu_ps(acc + k));
++        __m256i lsb = _mm256_and_si256(_mm256_srli_epi32(u, 16), c1);
++        u = _mm256_srli_epi32(_mm256_add_epi32(_mm256_add_epi32(u, c7fff), lsb), 16);
++        u = _mm256_and_si256(u, mask);
++        const __m128i lo = _mm256_castsi256_si128(u);
++        const __m128i hi = _mm256_extracti128_si256(u, 1);
++        _mm_storeu_si128((__m128i*) (dst + k), _mm_packus_epi32(lo, hi));
++    }
++    for (; k < m; ++k) {
++        uint32_t u;
++        std::memcpy(&u, acc + k, 4);
++        u += 0x7fffu + ((u >> 16) & 1u);
++        dst[k] = (uint16_t) (u >> 16);
++    }
++}
++__attribute__((target("avx2"))) void bf16_add_store_avx2(const uint16_t* src, const float* acc, uint16_t* dst,
++                                                         size_t m) {
++    const __m256i c7fff = _mm256_set1_epi32(0x7fff);
++    const __m256i c1 = _mm256_set1_epi32(1);
++    const __m256i mask = _mm256_set1_epi32(0xffff);
++    size_t k = 0;
++    for (; k + 8 <= m; k += 8) {
++        const __m128i h = _mm_loadu_si128((const __m128i*) (src + k));
++        const __m256 v = _mm256_castsi256_ps(_mm256_slli_epi32(_mm256_cvtepu16_epi32(h), 16));
++        const __m256 s = _mm256_add_ps(_mm256_loadu_ps(acc + k), v);
++        __m256i u = _mm256_castps_si256(s);
++        __m256i lsb = _mm256_and_si256(_mm256_srli_epi32(u, 16), c1);
++        u = _mm256_srli_epi32(_mm256_add_epi32(_mm256_add_epi32(u, c7fff), lsb), 16);
++        u = _mm256_and_si256(u, mask);
++        const __m128i lo = _mm256_castsi256_si128(u);
++        const __m128i hi = _mm256_extracti128_si256(u, 1);
++        _mm_storeu_si128((__m128i*) (dst + k), _mm_packus_epi32(lo, hi));
++    }
++    for (; k < m; ++k) {
++        const uint32_t us = (uint32_t) src[k] << 16;
++        float vs;
++        std::memcpy(&vs, &us, 4);
++        const float sum = acc[k] + vs;
++        uint32_t u;
++        std::memcpy(&u, &sum, 4);
++        u += 0x7fffu + ((u >> 16) & 1u);
++        dst[k] = (uint16_t) (u >> 16);
++    }
++}
++#endif
++void Summer::set_order(const std::vector<int>& ord) { order_ = ord; }
++void Summer::run_stream_bf16(size_t a0, size_t a1) const {
++    const size_t m = a1 > a0 ? a1 - a0 : 0;
++    if (m == 0) return;
++    static thread_local std::vector<float> accv;
++    if (accv.size() < m) accv.resize(m);
++    float* acc = accv.data();
++    uint16_t* dst = out16_ + a0;
++    const bool caller = a0 == 0;
++    const int total = n_parts_ + n_extra_;
++    const bool use_ord = (int) order_.size() == n_parts_;
++    for (int step = 0; step < total; ++step) {
++        const int j = (step < n_parts_ && use_ord) ? order_[(size_t) step] : step;
++        const volatile unsigned* f = flags_ + (size_t) j * fstride_;
++        for (long spin = 0; (int) (*f - v_) < 0; ++spin) {
++            HY4_PAUSE();
++            if ((spin & 0xfff) == 0xfff) {
++                if (stop_.load(std::memory_order_relaxed)) return;
++                if (caller && (spin & 0xffff) == 0xffff && (*stopf_)()) {
++                    stop_.store(true, std::memory_order_relaxed);
++                    return;
++                }
++            }
++        }
++        std::atomic_thread_fence(std::memory_order_acquire);
++        const bool is_last = (step == total - 1);
++        if (caller && is_last)
++            t_last_ = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
++        const uint16_t* pj = parts16_ + (size_t) j * stride_ + a0;
++        if (step == 0) {
++#if HY4_X86
++            if (g_f16c) { bf16_load_avx2(pj, acc, m); continue; }
++#endif
++            for (size_t k = 0; k < m; ++k) {
++                const uint32_t u = (uint32_t) pj[k] << 16;
++                std::memcpy(acc + k, &u, 4);
++            }
++        } else if (j < n_parts_) {
++#if HY4_X86
++            if (g_f16c) {
++                if (is_last) { bf16_add_store_avx2(pj, acc, dst, m); return; }
++                bf16_add_avx2(pj, acc, m);
++                continue;
++            }
++#endif
++            for (size_t k = 0; k < m; ++k) {
++                const uint32_t u = (uint32_t) pj[k] << 16;
++                float v;
++                std::memcpy(&v, &u, 4);
++                acc[k] += v;
++            }
++        } else if (a0 < n_short_) {
++            const size_t ms = std::min(m, n_short_ - a0);
++#if HY4_X86
++            if (g_f16c) {
++                if (is_last && ms == m) { bf16_add_store_avx2(pj, acc, dst, m); return; }
++                bf16_add_avx2(pj, acc, ms);
++                continue;
++            }
++#endif
++            for (size_t k = 0; k < ms; ++k) {
++                const uint32_t u = (uint32_t) pj[k] << 16;
++                float v;
++                std::memcpy(&v, &u, 4);
++                acc[k] += v;
++            }
++        }
++    }
++#if HY4_X86
++    if (g_f16c) { bf16_store_avx2(acc, dst, m); return; }
++#endif
++    for (size_t k = 0; k < m; ++k) {
++        uint32_t u;
++        std::memcpy(&u, acc + k, 4);
++        u += 0x7fffu + ((u >> 16) & 1u);
++        dst[k] = (uint16_t) (u >> 16);
++    }
++}
++bool Summer::stream_bf16(uint16_t* dst, const uint16_t* parts, int n_parts, size_t stride, size_t n, int n_extra,
++                         size_t n_short, const volatile unsigned* flags, size_t fstride, unsigned v,
++                         const std::function<bool()>& stop, double* t_last) {
++    mode_ = 5;
++    out16_ = dst;
++    parts16_ = parts;
++    n_parts_ = n_parts;
++    n_extra_ = n_extra;
++    n_short_ = std::min(n_short, n);
++    stride_ = stride;
++    n_ = n;
++    flags_ = flags;
++    fstride_ = fstride;
++    v_ = v;
++    stopf_ = &stop;
++    stop_.store(false, std::memory_order_relaxed);
++    t_last_ = 0.0;
++    go(n);
++    mode_ = 0;
++    if (t_last != nullptr) *t_last = t_last_;
++    return !stop_.load(std::memory_order_relaxed);
++}
+ void Summer::run(size_t a0, size_t a1) const {
+     if (mode_ == 3) {
+         run16(a0, a1);
+@@ -365,6 +549,10 @@ void Summer::run(size_t a0, size_t a1) const {
+         run_stream(a0, a1);
+         return;
+     }
++    if (mode_ == 5) {
++        run_stream_bf16(a0, a1);
++        return;
++    }
+     if (mode_ != 0) {   // (add(): dst = src, or dst += src)
+         if (mode_ == 1) std::memcpy(dst_ + a0, parts_ + a0, (a1 - a0) * sizeof(float));
+         else
+@@ -419,20 +607,27 @@ void Summer::windows_solo(bool on) {
+ }
+ void Summer::go(size_t n) {
+     const int threads = (int) th_.size() + 1;
+-    if (th_.empty() || (mode_ == 4 && solo_) || (mode_ != 3 && n < 2 * kPerThread) || (mode_ == 3 && n < 4)) {   // (a token's few thousand values: the caller alone)
++    if (th_.empty() || ((mode_ == 4 || mode_ == 5) && solo_) || (mode_ != 3 && n < 2 * kPerThread) || (mode_ == 3 && n < 4)) {   // (a token's few thousand values: the caller alone)
++        per_ = n;
++        run(0, n);
++        return;
++    }
++    per_ = std::max(kPerThread, ((n + (size_t) threads - 1) / (size_t) threads + 15) / 16 * 16);
++    const int act = std::min(threads, (int) ((n + per_ - 1) / per_));
++    if (act <= 1) {
+         per_ = n;
+         run(0, n);
+         return;
+     }
+-    per_ = ((n + (size_t) threads - 1) / (size_t) threads + 15) / 16 * 16;
+     const unsigned d0 = done_.load(std::memory_order_relaxed);
+-    {
+-        std::lock_guard<std::mutex> lk(mu_);   // (no helper between its check and its sleep)
+-        gen_.fetch_add(1, std::memory_order_release);
++    const uint64_t next_g = (gen_act_.load(std::memory_order_relaxed) >> 16) + 1u;
++    gen_act_.store((next_g << 16) | (uint64_t) act, std::memory_order_seq_cst);
++    if (sleeping_.load(std::memory_order_seq_cst) > 0) {
++        { std::lock_guard<std::mutex> lk(mu_); }
++        cv_.notify_all();
+     }
+-    cv_.notify_all();
+     run(0, std::min(n, per_));
+-    const unsigned want = d0 + (unsigned) th_.size();
++    const unsigned want = d0 + (unsigned) (act - 1);
+     while ((int) (done_.load(std::memory_order_acquire) - want) < 0) HY4_PAUSE();
+ }
+ 
+diff --git a/src/hy4/hy4_tp.hpp b/src/hy4/hy4_tp.hpp
+index 2cabde33..f379b99f 100644
+--- a/src/hy4/hy4_tp.hpp
++++ b/src/hy4/hy4_tp.hpp
+@@ -63,6 +63,10 @@ public:
+     bool stream(float* dst, const float* parts, int n_parts, size_t stride, size_t n, int n_extra, size_t n_short,
+                 const volatile unsigned* flags, size_t fstride, unsigned v, const std::function<bool()>& stop,
+                 double* t_last = nullptr);
++    /// Same as stream(), reading/writing BF16 (uint16_t) wire buffers while accumulating in full F32.
++    bool stream_bf16(uint16_t* dst, const uint16_t* parts, int n_parts, size_t stride, size_t n, int n_extra,
++                     size_t n_short, const volatile unsigned* flags, size_t fstride, unsigned v,
++                     const std::function<bool()>& stop, double* t_last = nullptr);
+     /// F16 rows (pack16_rows' form): out row r = the sum of the parts' rows (part j's at parts + j * stride rows of E,
+     /// its factor at scales + j * sstride), in part order, in F32, packed back to F16 with its own factor (out, osc)
+     void sum16(uint16_t* out, float* osc, const uint16_t* parts, const float* scales, int n_parts, size_t stride,
+@@ -71,11 +75,16 @@ public:
+     /// with the CPU lane, whose workers a token window's spinning helpers would take the cores from.  A prompt chunk's
+     /// sums keep the helpers.  (A no-op where HY4_SUM_PER is set.)
+     void windows_solo(bool on);
++    /// Deterministic part addition order for stream_bf16() (fastest members first so host threads overlap summing with
++    /// slower GPUs; empty resets to 0, 1, ..., n_parts-1).
++    void set_order(const std::vector<int>& ord);
+ 
+ private:
+     void run(size_t a0, size_t a1) const;
+     std::vector<std::thread> th_;
+-    std::atomic<unsigned> gen_{0}, done_{0};
++    std::atomic<uint64_t> gen_act_{0};
++    std::atomic<unsigned> done_{0};
++    std::atomic<int> sleeping_{0};
+     std::atomic<bool> quit_{false};
+     std::mutex mu_;
+     std::condition_variable cv_;
+@@ -95,12 +104,14 @@ private:
+     int E_ = 0;
+     void run16(size_t r0, size_t r1) const;
+     void run_stream(size_t a0, size_t a1) const;
++    void run_stream_bf16(size_t a0, size_t a1) const;
+     const volatile unsigned* flags_ = nullptr;   // (stream()'s)
+     size_t fstride_ = 0;
+     unsigned v_ = 0;
+     const std::function<bool()>* stopf_ = nullptr;
+     mutable std::atomic<bool> stop_{false};
+     mutable double t_last_ = 0.0;
++    std::vector<int> order_;
+     void go(size_t n);
+ };
+ 
