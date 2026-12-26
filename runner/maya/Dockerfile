@@ -24,24 +24,23 @@ ARG MAYA_REPO=https://github.com/mw00/project-maya.git
 # 0025 (PR #1877): ROCm persistent pinned host staging for vision I/O, checkpoints, slots, and logits.
 # 0026 (PR #1974) dropped at v1.2.38: upstreamed as 5b8515d2.
 # 0027 (PR #1764): hoist MXFP4 E2M1 dequantization across windows + reuse DS4_HC_FUSE pre-quantized Q8_0 activations.
-# 0028 (PR #2014): DSpark sampled parallel head-group launch, sampled 2-block chaining (DS4_DSPARK_CHAIN), coarse top-k sampler.
-# 0029 (PR #1975): opt-in HIP TP-4 P2P AR (MAYA_DS4_AR_P2P_HIP), BF16 AR wire (DS4_AR_BF16_PREFILL/DECODE), HIP Q8_0 reg GEMV (MAYA_IQ_MV_REG_HIP).
+# 0028 (PR #2014) dropped at v1.2.41: upstreamed as 3cb511ab.
+# 0029 (PR #1975): opt-in HIP TP-4 P2P AR (MAYA_DS4_AR_P2P_HIP), BF16 AR wire (DS4_AR_BF16_PREFILL/DECODE), HIP Q8_0 reg GEMV (MAYA_IQ_MV_REG_HIP) (rebased on v1.2.41).
 # 0030 (PR #1932): opt-in DS4_ENGRAM_INTERLEAVE=1 for 2-socket NUMA-balanced locked Engram.
 # 0031 (PR #1962): opt-in DS4_PREFILL_CPU_MAX for overlapped CPU lane on cold prefill experts.
 # 0032 (Strata ds4_attn_split.cuh): opt-in MAYA_DS4_ATTN_SPLIT=1 portable Split-KV sparse decode attention (CUDA + HIP Wave32).
 # 0033 (Strata PR #5877): opt-in MAYA_DS4_LEARN_STARTS=1 learned starts for coding-agent prefixes.
 # 0033b, 0034, 0035 dropped at v1.2.39: upstreamed (Wave 1/2a/2b NemoChonk + PR #2120).
 # 0036: per-layer routed expert width (hp.n_ff_exp[il]) in maya-nemochonk for dead-neuron width-pruned Flash GGUFs (rebased on v1.2.39).
-# 0037: opt-in MAYA_NC_TP_CPU=1 (TP across discrete GPUs + whole VRAM experts + CPU-RAM overflow via mxfp4_moe_cpu_batch, rebased on v1.2.39).
-# 0038: opt-in MAYA_NC_RAM_SKIP_W (lossy decode CPU-lane tail-skip, DS4 parity) + tp_cpu_ expert-hit profiling (rebased on v1.2.39).
-# 0039: unlock MAYA_NC_BATCH_MAX=4096, 4-GPU zero-copy prefill staging (3x8), profile save, pause-spin (rebased on v1.2.39).
+# 0037: opt-in MAYA_NC_TP_CPU=1 (TP across discrete GPUs + whole VRAM experts + CPU-RAM overflow via mxfp4_moe_cpu_batch, rebased on v1.2.42).
+# 0038: opt-in MAYA_NC_RAM_SKIP_W (lossy decode CPU-lane tail-skip, DS4 parity) + tp_cpu_ expert-hit profiling (rebased on v1.2.42).
+# 0039: unlock MAYA_NC_BATCH_MAX=4096, 4-GPU zero-copy prefill staging (3x8), profile save, pause-spin (rebased on v1.2.42).
 # 0040: CPU-lane next-band MXFP4 prefetch (rebased on v1.2.39).
-# 0041: sync HY4_TP_PSTREAM pinned-expert map (ps_of/ps_ex/ps_mem) on HY4_TP_HOT swaps + preserve upstream err.
-# 0042: opt-in HY4_TP_PSTREAM_PIPE=<N> 2-bank async DMA/compute ping-pong overlap in experts_streamed.
-# 0043: enable --dfly2 under TP (use lane_layers() in dfly_load/ext_rebind, guard dfly_snap to head_gpu, guard head_tp).
-# 0044: PR #2186 — DFly2.1 drafter support (fuse012, sample_from_anchor, rank-128 logit correction).
-# 0045: PR #2189 portable cherry-picks (lock-free Summer + AVX2 BF16, ix_all <=2K fast-path, short-K Q8_0 mv_reg_short_kernel).
-ARG MAYA_REF=cc01646f2ce1cc27e4587415f3d645723b469714
+# 0041 (PR #2184) dropped at v1.2.41: upstreamed in v1.2.40 as 480fc4b0.
+# 0042: opt-in HY4_TP_PSTREAM_PIPE=<N> 2-bank async DMA/compute ping-pong overlap in experts_streamed (rebased on v1.2.41).
+# 0043 (TP DFly2), 0044 (PR #2186 DFly2.1), 0045 (PR #2189 cherry-picks) dropped at v1.2.41: upstreamed in v1.2.40/v1.2.41.
+# 0046 (PR #2227) dropped at v1.2.42: upstreamed as 5c060172 (+ ceb3ab77).
+ARG MAYA_REF=88ece2c496c36576945dcedd6d1932503efe0dab
 ARG ROCM_TARBALL=https://nightly.repo.amd.com/rocm/core/tarball/therock-dist-linux-gfx110X-all-10.4.0a20261217.tar.gz
 # the ggml maya.py's setup pins (third_party/llama.cpp)
 ARG LLAMA_CPP_COMMIT=3cf03257f219afbe7334045ff7c6a06ac68c627d

@@ -1,8 +1,8 @@
 diff --git a/src/nemochonk/gpu/nc_gpu_backend.cu b/src/nemochonk/gpu/nc_gpu_backend.cu
-index b64d263a..472874fc 100644
+index d15ae26b..97779dd5 100644
 --- a/src/nemochonk/gpu/nc_gpu_backend.cu
 +++ b/src/nemochonk/gpu/nc_gpu_backend.cu
-@@ -22559,7 +22559,7 @@ class cuda_backend final : public backend {
+@@ -22968,7 +22968,7 @@ class cuda_backend final : public backend {
          if (const char * p = std::getenv("MAYA_NC_EXPERT_PROFILE")) {
              hot_order_ = tiers::load_expert_hot_order(p, total_layers_all, n_exp_);
          }
@@ -11,7 +11,7 @@ index b64d263a..472874fc 100644
              init_profile_path();
              load_expert_profile();
          }
-@@ -24136,7 +24136,13 @@ class cuda_backend final : public backend {
+@@ -24548,7 +24548,13 @@ class cuda_backend final : public backend {
                      l0.tp_cpu_owner.assign(n_exp_, -1);
                      l0.ram_slot_of.assign(n_exp_, -1);
                      std::vector<uint32_t> ord(n_exp_);
@@ -26,7 +26,7 @@ index b64d263a..472874fc 100644
                      uint32_t cursor = 0;
                      const size_t tbytes = (size_t) n_exp_ * sizeof(const uint8_t *);
                      for (int di = 0; di < tp_n_; ++di) {
-@@ -24259,6 +24265,21 @@ class cuda_backend final : public backend {
+@@ -24671,6 +24677,21 @@ class cuda_backend final : public backend {
                  tp_cpu_stop_ = false;
                  tp_cpu_busy_ = false;
                  tp_cpu_err_  = nullptr;
@@ -48,7 +48,7 @@ index b64d263a..472874fc 100644
                  tp_cpu_worker_ = std::thread([this]() { tp_cpu_worker_fn(); });
                  std::fprintf(stderr, "maya-nemochonk: tp-cpu: %d GPUs TP; whole trunk experts: %llu VRAM / %llu RAM (CPU %dT/%dN, room=%d MiB)\n",
                               tp_n_, (unsigned long long) tp_cpu_vram_exps_, (unsigned long long) tp_cpu_ram_exps_,
-@@ -27687,7 +27708,7 @@ class cuda_backend final : public backend {
+@@ -28099,7 +28120,7 @@ class cuda_backend final : public backend {
          if (mixed_helper_ && !profile_path_.empty() && counters_.expert_lookups > 0 &&
              env_flag("MAYA_NC_PROFILE_READONLY") != 1) {
              save_expert_profile();
@@ -57,7 +57,7 @@ index b64d263a..472874fc 100644
                     env_flag("MAYA_NC_PROFILE_READONLY") != 1) {
              save_offload_expert_profile_blended();
          }
-@@ -29459,7 +29480,10 @@ class cuda_backend final : public backend {
+@@ -30085,7 +30106,10 @@ class cuda_backend final : public backend {
      bool mtp_ = false;
      bool tp_ = false;
      bool tp_cpu_ = false;
@@ -69,7 +69,7 @@ index b64d263a..472874fc 100644
      uint64_t tp_cpu_vram_exps_ = 0;
      uint64_t tp_cpu_ram_exps_  = 0;
      int32_t * tp_cpu_ids_h_ = nullptr;
-@@ -29519,12 +29543,24 @@ class cuda_backend final : public backend {
+@@ -30145,12 +30169,24 @@ class cuda_backend final : public backend {
                  const int n_pairs = T * (int) k_;
                  float * out = tp_cpu_routed_buf_[buf];
                  std::memset(out, 0, (size_t) T * (size_t) L_ * sizeof(float));
@@ -95,7 +95,7 @@ index b64d263a..472874fc 100644
                          if (tp_cpu_slot_of_[(size_t) e] < 0) {
                              tp_cpu_slot_of_[(size_t) e] = (int32_t) tp_cpu_uniq_e_.size();
                              tp_cpu_uniq_e_.push_back(e);
-@@ -29535,7 +29571,9 @@ class cuda_backend final : public backend {
+@@ -30161,7 +30197,9 @@ class cuda_backend final : public backend {
                          tp_cpu_cnt_.assign((size_t) n_u, 0);
                          for (int p = 0; p < n_pairs; ++p) {
                              const int32_t e = tp_cpu_ids_h_[p];
@@ -106,7 +106,7 @@ index b64d263a..472874fc 100644
                                  ++tp_cpu_cnt_[(size_t) tp_cpu_slot_of_[(size_t) e]];
                              }
                          }
-@@ -29547,7 +29585,9 @@ class cuda_backend final : public backend {
+@@ -30173,7 +30211,9 @@ class cuda_backend final : public backend {
                          tp_cpu_sorted_pairs_.resize((size_t) total_sel);
                          for (int p = 0; p < n_pairs; ++p) {
                              const int32_t e = tp_cpu_ids_h_[p];

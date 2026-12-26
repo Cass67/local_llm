@@ -1,8 +1,8 @@
 diff --git a/src/nemochonk/gpu/nc_gpu_backend.cu b/src/nemochonk/gpu/nc_gpu_backend.cu
-index 1fd88849..b64d263a 100644
+index 303581ea..d15ae26b 100644
 --- a/src/nemochonk/gpu/nc_gpu_backend.cu
 +++ b/src/nemochonk/gpu/nc_gpu_backend.cu
-@@ -20478,6 +20478,10 @@ struct LayerGpu {
+@@ -20877,6 +20877,10 @@ struct LayerGpu {
      bool exp_counts_d_dirty = false;
      uint8_t * up_ram_parts[nc::kMaxNumaPools] = {};
      uint8_t * dn_ram_parts[nc::kMaxNumaPools] = {};
@@ -13,7 +13,7 @@ index 1fd88849..b64d263a 100644
      int       ram_n_parts = 0;
      uint64_t  up_part_stride = 0, dn_part_stride = 0;
      uint32_t  n_vram = 0, n_ram = 0;
-@@ -21445,7 +21449,9 @@ class cuda_backend final : public backend {
+@@ -21850,7 +21854,9 @@ class cuda_backend final : public backend {
          const bool remote_helper_req = !opt.rhelper_name.empty();
          mixed_plan_options mopt_sel;
          parse_helper_env(mopt_sel.policy, mopt_sel.explicit_helper_runtime);
@@ -24,7 +24,7 @@ index 1fd88849..b64d263a 100644
              mopt_sel.policy = helper_policy::off;
          }
          mopt_sel = effective_local_mixed_plan_options(mopt_sel, remote_helper_req);
-@@ -21963,14 +21969,14 @@ class cuda_backend final : public backend {
+@@ -22368,14 +22374,14 @@ class cuda_backend final : public backend {
          const int64_t v_align  = (hp.n_vocab >= 256 * (uint32_t) N_dev && (hp.n_vocab % 256) == 0)
                                       ? 256
                                       : ((hp.n_vocab >= 32 * (uint32_t) N_dev && (hp.n_vocab % 32) == 0) ? 32 : 1);
@@ -42,7 +42,7 @@ index 1fd88849..b64d263a 100644
              uint64_t tp_s_gdp = 0, tp_s_sparse = 0, tp_s_dense = 0, tp_s_exp = 0, tp_s_vocab = 0;
              uint64_t tp_replicated_bytes = 0;
              uint32_t trunk_gdp = 0, trunk_sparse = 0;
-@@ -22305,7 +22311,7 @@ class cuda_backend final : public backend {
+@@ -22714,7 +22720,7 @@ class cuda_backend final : public backend {
                      const double s_fd = Fdense_ > 0 ? ((double) fdnv[(size_t) d] / (double) Fdense_) : 0.0;
                      const double s_v  = (double) vnv[(size_t) d] / (double) hp.n_vocab;
                      const uint64_t sharded_d = (uint64_t) ((double) tp_s_gdp * s_g + (double) tp_s_sparse * s_h +
@@ -51,7 +51,7 @@ index 1fd88849..b64d263a 100644
                                                             (double) tp_s_vocab * s_v);
                      const uint64_t gdp_st_d = (uint64_t) trunk_gdp * (uint64_t) ((double) gdp_state_bytes * s_g);
                      const uint64_t vw_d     = (uint64_t) ((double) vw_max_bytes * s_g);
-@@ -22438,6 +22444,14 @@ class cuda_backend final : public backend {
+@@ -22847,6 +22853,14 @@ class cuda_backend final : public backend {
              if (tp_fits) {
                  tp_ = true;
                  tp_n_ = N_dev;
@@ -66,7 +66,7 @@ index 1fd88849..b64d263a 100644
                  idx0_ = idx0_try;
                  if (!idx0_) { owners_set_ = false; mtp_own_ = false; pool_on_ = false; }
                  if (idx0_ && !owners_set_ && !pool_on_) {
-@@ -23849,6 +23863,14 @@ class cuda_backend final : public backend {
+@@ -24258,6 +24272,14 @@ class cuda_backend final : public backend {
                              l.ffn_up_shexp = upload_row_slice(t.ffn_up_shexp, di, sh.fx0, sh.fx_n, uploaded_vram);
                              l.ffn_down_shexp = upload_col_slice(t.ffn_down_shexp, di, sh.fx0, sh.fx_n, uploaded_vram);
  
@@ -81,7 +81,7 @@ index 1fd88849..b64d263a 100644
                              // Sharded MXFP4 experts (weighted uneven shard per device)
                              const uint64_t up_rb = row_bytes(t.ffn_up_exps->type, L_);
                              const uint64_t up_st_full = up_rb * (uint64_t) Fx_;
-@@ -23874,13 +23896,14 @@ class cuda_backend final : public backend {
+@@ -24283,13 +24305,14 @@ class cuda_backend final : public backend {
                              push_alloc(di, p_dn);
                              uploaded_vram += (uint64_t) n_exp_ * dn_st_loc;
                              l.ffn_down_exps = {p_dn, t.ffn_down_exps->type, sh.fx_n, L_, dn_rb_loc, dn_st_loc};
@@ -97,7 +97,7 @@ index 1fd88849..b64d263a 100644
                              ? (uint64_t) n_exp_ * (l.ffn_up_exps.expert_stride + l.ffn_down_exps.expert_stride)
                              : 0u;
                          devs_[(size_t) di].vram_pool += exp_b;
-@@ -23917,7 +23940,7 @@ class cuda_backend final : public backend {
+@@ -24326,7 +24349,7 @@ class cuda_backend final : public backend {
                      exp_vram_cnt += n_exp_;
                  }
                  total_model_bytes += layer_bytes[il];
@@ -106,7 +106,7 @@ index 1fd88849..b64d263a 100644
                      tp_jobs.push_back({&t, il, g_idx, s_idx, &layers_tp_[il], plan_tp_layer(t, il, layers_tp_[il])});
                  } else {
                      upload_tp_layer(t, il, g_idx, s_idx, layers_tp_[il]);
-@@ -23925,13 +23948,13 @@ class cuda_backend final : public backend {
+@@ -24334,13 +24357,13 @@ class cuda_backend final : public backend {
              }
              if (mtp_) {
                  total_model_bytes += mtp_mand_bytes + mtp_exp_bytes;
@@ -122,9 +122,9 @@ index 1fd88849..b64d263a 100644
                  std::vector<uint64_t>           up_dev((size_t) tp_n_, 0);
                  std::vector<std::exception_ptr> up_err((size_t) tp_n_);
                  std::vector<std::thread>        up_th;
-@@ -24014,6 +24037,233 @@ class cuda_backend final : public backend {
-                     mtp_output_shared_ = false;
-                 }
+@@ -24426,6 +24449,233 @@ class cuda_backend final : public backend {
+                 dhead_build(m);   // MAYA_NC_MTP_DRAFT_VOCAB: the drafts' short head (the model's own stays whole)
+ #endif
              }
 +            if (tp_cpu_) {
 +                std::vector<uint32_t> moe_ils;
@@ -356,7 +356,7 @@ index 1fd88849..b64d263a 100644
          } else {
              layer_dev_.assign(n_layer_, 0);
              if (mixed_helper_) {
-@@ -25557,7 +25807,7 @@ class cuda_backend final : public backend {
+@@ -25969,7 +26219,7 @@ class cuda_backend final : public backend {
              const int64_t gv_w  = tp_ ? d.sh.gdp_v : GdpV_;
              const int64_t ch_w  = tp_ ? (4 * d.sh.gdp_d + 3 * d.sh.gdp_v) : (int64_t) hp.gdp_channels();
              const int64_t h_w   = tp_ ? d.sh.h_n : H_;
@@ -365,7 +365,7 @@ index 1fd88849..b64d263a 100644
              const int64_t fd_w  = tp_ ? d.sh.fd_n : (int64_t) Fdense_;
              const size_t qkv_sz = (size_t) std::max<int64_t>({ch_w, h_w * D_, h_w * Vd_, 2 * E_, 1});
              const size_t buf_sz = (size_t) std::max<int64_t>({fd_w, fx_w, (int64_t) k_ * L_, 1});
-@@ -27421,6 +27671,18 @@ class cuda_backend final : public backend {
+@@ -27833,6 +28083,18 @@ class cuda_backend final : public backend {
      }
  
      ~cuda_backend() override {
@@ -384,7 +384,7 @@ index 1fd88849..b64d263a 100644
          shutdown_ssd_prefetch();
          if (mixed_helper_ && !profile_path_.empty() && counters_.expert_lookups > 0 &&
              env_flag("MAYA_NC_PROFILE_READONLY") != 1) {
-@@ -29196,6 +29458,141 @@ class cuda_backend final : public backend {
+@@ -29822,6 +30084,141 @@ class cuda_backend final : public backend {
      LayerGpu mtp_layer_;
      bool mtp_ = false;
      bool tp_ = false;
@@ -526,16 +526,16 @@ index 1fd88849..b64d263a 100644
      bool idx0_ = false;                          // TP sparse index only on GPU 0, selections broadcast
      uint32_t *     bc_flag_[kMaxTpDevs] = {};    // per-GPU flag written by GPU 0 over P2P
      int32_t *      bc_recv_[kMaxTpDevs] = {};    // per-GPU selections of a small (decode/verify) step
-@@ -40609,7 +41006,7 @@ class cuda_backend final : public backend {
+@@ -41322,7 +41719,7 @@ class cuda_backend final : public backend {
      }
  
      void run_moe_routed_tp_dev(int di, LayerGpu & l, Workspace & w, int T, cudaStream_t st) {
 -        const int64_t fx_loc = devs_[(size_t) di].sh.fx_n;
 +        const int64_t fx_loc = l.tp_cpu_whole ? Fx_ : devs_[(size_t) di].sh.fx_n;
-         bool fused_rl = false;
-         if (T <= 8 && l.ffn_gate_inp.type == T_BF16 && l.ffn_latent_down.type == T_BF16) {
-             Bf16Proj6 p{};
-@@ -40640,6 +41037,68 @@ class cuda_backend final : public backend {
+ #if !defined(MAYA_USE_HIP) && !defined(MAYA_USE_SYCL)
+         // MAYA_NC_MOE_FAST=N: steps of N to 8 rows run the routed experts in moe_mxfp4_sg_kernel (each distinct
+         // expert of the step read once, its loads issued together, the weights decoded with one prmt for 4 values,
+@@ -41366,6 +41763,68 @@ class cuda_backend final : public backend {
                                                       m_.hp.expert_weights_scale, w.router_ids, w.router_wts);
          }
          NCCK(cudaGetLastError());
@@ -604,7 +604,7 @@ index 1fd88849..b64d263a 100644
          if (!fused_rl) {
              const bool reuse_sc = (T > 8 && l.ffn_gate_inp.type == l.ffn_latent_down.type &&
                                     (l.ffn_gate_inp.type == T_BF16 || l.ffn_gate_inp.type == T_Q8_0));
-@@ -42584,6 +43043,27 @@ class cuda_backend final : public backend {
+@@ -43373,6 +43832,27 @@ class cuda_backend final : public backend {
                      }
                      NCCK(cudaGetLastError());
                  }
