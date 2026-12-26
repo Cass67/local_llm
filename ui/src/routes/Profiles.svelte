@@ -176,7 +176,68 @@
 	const currentFam = $derived(allProfiles[selectedFamily] ?? { default: "", profiles: {} });
 	const profileNames = $derived(Object.keys(currentFam.profiles).sort());
 	// Keys present on the profile that the form doesn't know about — preserved on save.
-	const unknownKeys = $derived(Object.keys(form).filter((k) => !KNOWN_KEYS.has(k)));
+	const MAYA_KEYS = new Set(["backend", "maya_binary", "maya_gpus", "context", "maya_args", "maya_env", "temperature", "top_p", "reasoning", "strata_args", "strata_env"]);
+	const effectiveBackend = $derived(String(form.backend || familyBackend[selectedFamily] || "rocm"));
+	const isMaya = $derived(effectiveBackend === "maya");
+	const isStrata = $derived(effectiveBackend === "strata");
+	const unknownKeys = $derived(
+		Object.keys(form).filter((k) => !KNOWN_KEYS.has(k) && !MAYA_KEYS.has(k)),
+	);
+
+	let newEnvKey = $state("");
+	let newEnvVal = $state("");
+
+	function envEntries(): [string, string][] {
+		const envKey = isMaya ? "maya_env" : "strata_env";
+		const obj = form[envKey];
+		if (!obj || typeof obj !== "object") return [];
+		return Object.entries(obj).map(([k, v]) => [k, String(v)]);
+	}
+	function setEnvEntry(key: string, val: string) {
+		const envKey = isMaya ? "maya_env" : "strata_env";
+		const next = { ...(form[envKey] || {}), [key]: val };
+		form[envKey] = next;
+	}
+	function removeEnvEntry(key: string) {
+		const envKey = isMaya ? "maya_env" : "strata_env";
+		const next = { ...(form[envKey] || {}) };
+		delete next[key];
+		form[envKey] = next;
+	}
+	function addEnvEntry() {
+		const k = newEnvKey.trim();
+		if (!k) return;
+		setEnvEntry(k, newEnvVal);
+		newEnvKey = "";
+		newEnvVal = "";
+	}
+	function argsText(): string {
+		const argsKey = isMaya ? "maya_args" : "strata_args";
+		const raw = form[argsKey];
+		return Array.isArray(raw) ? raw.join("\n") : String(raw ?? "");
+	}
+	function setArgsText(text: string) {
+		const argsKey = isMaya ? "maya_args" : "strata_args";
+		const tokens = text
+			.split(/\s+/)
+			.map((t) => t.trim())
+			.filter(Boolean);
+		form[argsKey] = tokens;
+	}
+	function gpusText(): string {
+		const g = form.maya_gpus;
+		return Array.isArray(g) ? g.join(",") : String(g ?? "");
+	}
+	function setGpusText(text: string) {
+		const parts = text
+			.split(",")
+			.map((s) => s.trim())
+			.filter(Boolean)
+			.map((s) => Number(s))
+			.filter((n) => Number.isInteger(n) && n >= 0);
+		if (parts.length > 0) form.maya_gpus = parts;
+		else delete form.maya_gpus;
+	}
 
 	function loadInto(obj: any) {
 		form = structuredClone($state.snapshot(obj ?? {}));
@@ -728,7 +789,78 @@
 			</div>
 
 			{#if editMode === "form"}
-				<div class="form-grid">
+				{#if isMaya || isStrata}
+					<div class="maya-editor">
+						<fieldset>
+							<legend>{isMaya ? "Maya Engine" : "Strata Engine"}</legend>
+							<div class="maya-row">
+								<label>Backend
+									<select value={effectiveBackend} onchange={(e) => (form.backend = e.currentTarget.value)}>
+										{#each BACKENDS as b}<option value={b}>{b}</option>{/each}
+									</select>
+								</label>
+								<label>Context size
+									<input type="number" value={form.context ?? ""} placeholder="524288"
+										oninput={(e) => num("context", e.currentTarget.value, false)} />
+								</label>
+								<label>Temperature
+									<input type="number" step="0.05" value={form.temperature ?? ""} placeholder="0.9"
+										oninput={(e) => num("temperature", e.currentTarget.value, true)} />
+								</label>
+								<label>top_p
+									<input type="number" step="0.05" value={form.top_p ?? ""} placeholder="1.0"
+										oninput={(e) => num("top_p", e.currentTarget.value, true)} />
+								</label>
+								{#if isMaya}
+									<label>Binary
+										<input type="text" value={form.maya_binary ?? ""} placeholder="maya-hy4"
+											oninput={(e) => (form.maya_binary = e.currentTarget.value)} />
+									</label>
+									<label>GPUs (comma-sep)
+										<input type="text" value={gpusText()} placeholder="0,1,2,3"
+											onchange={(e) => setGpusText(e.currentTarget.value)} />
+									</label>
+								{/if}
+								<label class="inline-check">
+									<input type="checkbox" checked={form.reasoning !== false}
+										onchange={(e) => (form.reasoning = e.currentTarget.checked)} />
+									Reasoning enabled
+								</label>
+							</div>
+						</fieldset>
+
+						<fieldset>
+							<legend>{isMaya ? "maya_args" : "strata_args"} (one token or flag per line)</legend>
+							<textarea
+								class="args-box"
+								rows="5"
+								value={argsText()}
+								onchange={(e) => setArgsText(e.currentTarget.value)}
+								placeholder="--pack /mnt/models/... --max-context 524288 --kv q8"
+							></textarea>
+						</fieldset>
+
+						<fieldset>
+							<legend>{isMaya ? "maya_env" : "strata_env"} (environment variables)</legend>
+							<div class="env-list">
+								{#each envEntries() as [k, v] (k)}
+									<div class="env-row">
+										<code class="env-key">{k}</code>
+										<input type="text" value={v} onchange={(e) => setEnvEntry(k, e.currentTarget.value)} />
+										<button class="btn-del" onclick={() => removeEnvEntry(k)}>✕</button>
+									</div>
+								{/each}
+								<div class="env-row env-add">
+									<input type="text" bind:value={newEnvKey} placeholder="ENV_VAR" />
+									<input type="text" bind:value={newEnvVal} placeholder="value"
+										onkeydown={(e) => e.key === "Enter" && addEnvEntry()} />
+									<button onclick={addEnvEntry}>+ Add</button>
+								</div>
+							</div>
+						</fieldset>
+					</div>
+				{:else}
+					<div class="form-grid">
 					{#each SCHEMA as group}
 						<fieldset>
 							<legend>{group.title}</legend>
@@ -782,6 +914,7 @@
 						</fieldset>
 					{/each}
 				</div>
+				{/if}
 				{#if unknownKeys.length > 0}
 					<p class="muted small">
 						Preserved (edit in JSON): {unknownKeys.join(", ")}
@@ -801,6 +934,58 @@
 		display: flex;
 		flex-direction: column;
 		gap: 0.75rem;
+	}
+	.maya-editor {
+		display: flex;
+		flex-direction: column;
+		gap: 0.85rem;
+	}
+	.maya-row {
+		display: grid;
+		grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+		gap: 0.65rem;
+		align-items: end;
+	}
+	.maya-row label {
+		display: flex;
+		flex-direction: column;
+		gap: 0.25rem;
+		font-size: 0.82rem;
+		color: var(--text-muted);
+	}
+	.maya-row label.inline-check {
+		flex-direction: row;
+		align-items: center;
+		gap: 0.45rem;
+		padding-bottom: 0.35rem;
+		color: var(--text);
+	}
+	.args-box {
+		width: 100%;
+		font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+		font-size: 0.85rem;
+		background: var(--bg);
+		color: var(--text);
+		border: 1px solid var(--border);
+		border-radius: 6px;
+		padding: 0.5rem;
+	}
+	.env-list {
+		display: flex;
+		flex-direction: column;
+		gap: 0.4rem;
+	}
+	.env-row {
+		display: grid;
+		grid-template-columns: minmax(160px, 240px) 1fr auto;
+		gap: 0.5rem;
+		align-items: center;
+	}
+	.env-key {
+		font-size: 0.82rem;
+		color: var(--text);
+		overflow: hidden;
+		text-overflow: ellipsis;
 	}
 	.toolbar {
 		display: flex;

@@ -3,13 +3,7 @@
 // stale list here means a runner you cannot pick rather than an error.
 export const BACKENDS = [
 	"rocm",
-	"rocmmain",
-	"rocmmainmtp",
-	"rocmunsloth",
-	"rocmunslothsrc",
-	"vulkan",
 	"cuda",
-	"sglang",
 	"strata",
 	"maya",
 ] as const;
@@ -19,13 +13,7 @@ export type Backend = (typeof BACKENDS)[number];
 // Mirrors _BACKEND_LABELS in container/backend/model_variants.py.
 export const BACKEND_LABELS: Record<Backend, string> = {
 	rocm: "ROCm",
-	rocmmain: "ROCmMain",
-	rocmmainmtp: "ROCmMainMTP",
-	rocmunsloth: "ROCmUnsloth",
-	rocmunslothsrc: "ROCmUnslothSrc",
-	vulkan: "Vulkan",
 	cuda: "CUDA",
-	sglang: "SGLang",
 	strata: "Strata",
 	maya: "Maya",
 };

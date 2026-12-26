@@ -19,7 +19,7 @@ cd ~/git/local_llm
 if [ "$FORCE_DEPLOY" != "1" ]; then
   # Two shapes in the wild: a job dict with "running": true, and job lists whose
   # entries carry "status": "running".
-  for endpoint in update/build/status speed-bench/status benchmark/jobs bakeoff/jobs sweep; do
+  for endpoint in update/build/status benchmark/jobs bakeoff/jobs; do
     if curl -sf --max-time 5 "localhost:3100/api/$endpoint" |
        grep -Eq '"running": *true|"status": *"running"'; then
       echo "!! $endpoint reports work in flight -- wait, or rerun with FORCE_DEPLOY=1" >&2

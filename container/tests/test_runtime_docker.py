@@ -15,11 +15,13 @@ def test_runner_launch_resolves_model_path_from_hf_cache(tmp_path):
         "alias": "qwopus",
         "hf_repo": "Jackrong/Qwopus",
         "hf_file": "model.gguf",
-        "config": {"backend": "vulkan", "visible_devices": "0,1"},
+        "config": {"backend": "rocm", "visible_devices": "0,1"},
     }
     host_models = tmp_path / "host-models"
     runner = DockerRunner(
-        DockerRunnerConfig(image="runner:latest"), models_dir=tmp_path, host_models_dir=host_models
+        DockerRunnerConfig(image="runner:latest"),
+        models_dir=tmp_path,
+        host_models_dir=host_models,
     )
 
     # _port_free probes the real host port; without this the test fails on any

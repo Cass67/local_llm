@@ -154,7 +154,7 @@ def test_build_runner_container_spec_uses_project_owned_runner_name_and_gpu_moun
     metadata = {
         "alias": "qwopus-q5km",
         "model_path": "/models/qwopus.gguf",
-        "config": {"backend": "vulkan", "visible_devices": "0,1"},
+        "config": {"backend": "rocm", "visible_devices": "0,1"},
     }
     config = DockerRunnerConfig(image="local-llm-runner:latest", port=8080)
 
@@ -165,35 +165,15 @@ def test_build_runner_container_spec_uses_project_owned_runner_name_and_gpu_moun
     assert spec.ports == {"8080/tcp": 8080}
     assert spec.devices == ["/dev/kfd", "/dev/dri"]
     assert spec.group_add == ["991"]
-    assert spec.environment["GGML_VK_VISIBLE_DEVICES"] == "0,1"
+    assert spec.environment["HIP_VISIBLE_DEVICES"] == "0,1"
     assert spec.command[:3] == ["llama-server", "--port", "8080"]
 
 
-def test_build_runner_container_spec_pins_radeon_icd_for_amd_only_vulkan():
-    # AMD-only vulkan cluster: visible_devices can be empty when the inventory has no
-    # vulkan_index. The radeon ICD must still be pinned so the image's non-functional
-    # NVIDIA ICD / lavapipe can't perturb GGML device enumeration.
-    metadata = {
-        "alias": "qwen3.6-27b-fable-fusion",
-        "model_path": "/models/fable.gguf",
-        "config": {"backend": "vulkan", "visible_devices": ""},
-    }
-    config = DockerRunnerConfig(image="local-llm-runner-vulkan:latest", port=8085)
-
-    spec = build_runner_container_spec(metadata, config)
-
-    assert spec.devices == ["/dev/kfd", "/dev/dri"]
-    assert spec.environment["VK_ICD_FILENAMES"] == "/usr/share/vulkan/icd.d/radeon_icd.json"
-    assert "GGML_VK_VISIBLE_DEVICES" not in spec.environment  # empty → not set
-    assert "HIP_VISIBLE_DEVICES" not in spec.environment
-
-
 def test_build_runner_container_spec_rocm_backend_does_not_pin_vulkan_icd():
-    # rocm/rocmmain also reach the AMD else-branch but use HIP, not Vulkan.
     metadata = {
         "alias": "qwopus-q5km",
         "model_path": "/models/qwopus.gguf",
-        "config": {"backend": "rocmmain", "visible_devices": "0,1"},
+        "config": {"backend": "rocm", "visible_devices": "0,1"},
     }
     config = DockerRunnerConfig(image="local-llm-runner:latest", port=8080)
 
@@ -215,7 +195,9 @@ def test_build_runner_container_spec_uses_nvidia_device_requests_for_cuda():
 
     assert spec.devices == []
     assert spec.group_add == []
-    assert spec.device_requests == [{"Driver": "nvidia", "Count": -1, "Capabilities": [["gpu"]]}]
+    assert spec.device_requests == [
+        {"Driver": "nvidia", "Count": -1, "Capabilities": [["gpu"]]}
+    ]
     assert spec.environment == {"CUDA_VISIBLE_DEVICES": "0,1"}
     assert "GGML_VK_VISIBLE_DEVICES" not in spec.environment
     assert "HIP_VISIBLE_DEVICES" not in spec.environment
@@ -246,99 +228,17 @@ def test_spec_draft_adaptive_is_emitted_only_when_the_profile_asks_for_it():
     metadata = {
         "family": "qwopus",
         "model_path": "/models/qwopus.gguf",
-        "config": {"ngl": 999, "spec_type": "draft-mtp", "mtp_draft_model": "/models/d.gguf"},
+        "config": {
+            "ngl": 999,
+            "spec_type": "draft-mtp",
+            "mtp_draft_model": "/models/d.gguf",
+        },
     }
 
     assert "--spec-draft-adaptive" not in build_llama_server_args(metadata, port=8080)
 
     metadata["config"]["spec_draft_adaptive"] = True
     assert "--spec-draft-adaptive" in build_llama_server_args(metadata, port=8080)
-
-
-def test_build_sglang_args_maps_knobs_and_defaults_to_triton():
-    from backend.runtime import build_sglang_args
-
-    args = build_sglang_args(
-        {
-            "config": {
-                "backend": "sglang",
-                "model_path": "/sglang-models/Qwen3-Coder-30B-A3B",
-                "tp_size": 4,
-                "context_length": 32768,
-                "mem_fraction_static": 0.82,
-                "spec_algorithm": "NGRAM",
-                "spec_num_draft_tokens": 8,
-            }
-        },
-        port=8080,
-    )
-    joined = " ".join(args)
-    assert args[:3] == ["python", "-m", "sglang.launch_server"]
-    assert "--model-path /sglang-models/Qwen3-Coder-30B-A3B" in joined
-    assert "--tp-size 4" in joined
-    assert "--mem-fraction-static 0.82" in joined
-    assert "--speculative-algorithm NGRAM --speculative-num-draft-tokens 8" in joined
-    # AITER is CDNA-only and hard-asserts on RDNA, and there is no env var for it.
-    assert "--attention-backend triton" in joined
-    # llama.cpp flags must never leak into the sglang argv
-    assert "-ngl" not in args and "--tensor-split" not in args
-
-
-def test_sglang_container_spec_mounts_models_and_our_rccl():
-    from backend.runtime import DockerRunnerConfig, build_runner_container_spec
-
-    spec = build_runner_container_spec(
-        {
-            "config": {
-                "backend": "sglang",
-                "model_path": "/sglang-models/Qwen3-Coder-30B-A3B",
-                "tp_size": 4,
-                "visible_devices": "0,1,2,3",
-            }
-        },
-        DockerRunnerConfig(),
-    )
-    assert spec.command[:3] == ["python", "-m", "sglang.launch_server"]
-    assert spec.environment["HIP_VISIBLE_DEVICES"] == "0,1,2,3"
-    # stock librccl needs hostcall -> PCIe atomics, which card 3's slot lacks
-    assert spec.environment["LD_LIBRARY_PATH"] == "/opt/rccl/build"
-    assert any(b.endswith(":/sglang-models:ro") for b in spec.binds)
-
-
-def test_sglang_spec_with_models_dir_does_not_need_gguf_metadata():
-    """Production passes models_dir; the GGUF lookup must not fire for sglang."""
-    from pathlib import Path
-
-    from backend.runtime import DockerRunnerConfig, build_runner_container_spec
-
-    spec = build_runner_container_spec(
-        {"config": {"backend": "sglang", "model_path": "/sglang-models/M", "tp_size": 4}},
-        DockerRunnerConfig(),
-        models_dir=Path("/models"),
-    )
-    assert "--model-path /sglang-models/M" in " ".join(spec.command)
-
-
-def test_build_sglang_args_emits_tool_call_parser_for_agent_harnesses():
-    """Without --tool-call-parser a harness gets raw text, not tool_calls."""
-    from backend.runtime import build_sglang_args
-
-    joined = " ".join(
-        build_sglang_args(
-            {
-                "config": {
-                    "model_path": "/sglang-models/M",
-                    "tool_call_parser": "qwen3_coder",
-                    "reasoning_parser": "qwen3",
-                    "served_model_name": "qwen3-coder-30b-a3b",
-                }
-            },
-            port=8080,
-        )
-    )
-    assert "--tool-call-parser qwen3_coder" in joined
-    assert "--reasoning-parser qwen3" in joined
-    assert "--served-model-name qwen3-coder-30b-a3b" in joined
 
 
 def test_build_runner_container_spec_strata_runs_its_runner_with_own_mounts(tmp_path):
@@ -403,7 +303,12 @@ def test_build_runner_container_spec_maya_runs_its_runner_with_card_order(tmp_pa
             "top_p": 0.95,
             "maya_gpus": [3, 0, 1, 2],
             "maya_env": {"MAYA_GLM_RESERVE_MB": 1024},
-            "maya_args": ["--glm-pack", "/mnt/hfcache/maya/Maya-S24/pack", "--kv-streaming", "on"],
+            "maya_args": [
+                "--glm-pack",
+                "/mnt/hfcache/maya/Maya-S24/pack",
+                "--kv-streaming",
+                "on",
+            ],
         },
     }
     config = DockerRunnerConfig(image="local-llm-runner-maya:latest", port=8089)
@@ -438,7 +343,9 @@ def test_build_runner_container_spec_maya_runs_its_runner_with_card_order(tmp_pa
     ]
 
 
-def test_build_runner_container_spec_maya_deepseek_mounts_spill_and_writable_pack(tmp_path):
+def test_build_runner_container_spec_maya_deepseek_mounts_spill_and_writable_pack(
+    tmp_path,
+):
     pack = "/mnt/hfcache/maya/dsv41/Maya-XS/maya-ds4"
     metadata = {
         "alias": "maya-dsv41-flash-xs",

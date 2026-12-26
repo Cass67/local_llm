@@ -130,7 +130,9 @@ def build_llama_server_args(metadata: dict[str, Any], port: int) -> list[str]:  
     # Injected before the end-of-thinking tag when the budget runs out, so the
     # model transitions into a final answer instead of getting cut mid-thought.
     if cfg.get("reasoning_budget_message"):
-        args.extend(["--reasoning-budget-message", str(cfg["reasoning_budget_message"])])
+        args.extend(
+            ["--reasoning-budget-message", str(cfg["reasoning_budget_message"])]
+        )
 
     if cfg.get("context_shift"):
         args.append("--context-shift")
@@ -306,96 +308,15 @@ def build_llama_server_args(metadata: dict[str, Any], port: int) -> list[str]:  
         if tok in _PROMOTED_FLAGS:
             skip_next = True
             continue
-        if tok in ("on", "off") and filtered and filtered[-1] in ("-fa", "--flash-attn"):
+        if (
+            tok in ("on", "off")
+            and filtered
+            and filtered[-1] in ("-fa", "--flash-attn")
+        ):
             filtered.pop()
             continue
         filtered.append(tok)
     args.extend(filtered)
-    return args
-
-
-def build_sglang_args(metadata: dict[str, Any], port: int) -> list[str]:  # noqa: C901
-    """Build `python -m sglang.launch_server` argv.
-
-    SGLang shares almost nothing with llama-server: it takes a *directory* of
-    safetensors rather than a .gguf file, and its own flag vocabulary. Only the
-    knobs that mean something here are mapped; anything else goes through
-    `flags` verbatim, same as the llama.cpp path.
-
-    Defaults are the ones measured on gfx1100 (see runner/sglang/README):
-    triton attention, because the HIP default is AITER which is CDNA-only and
-    hard-asserts on RDNA, and there is no env var for it.
-    """
-    cfg = _config(metadata)
-    args = [
-        "python",
-        "-m",
-        "sglang.launch_server",
-        "--model-path",
-        # Profiles carry the safetensors directory as a profile knob, so prefer
-        # cfg; fall back to the accepted-model metadata like the llama.cpp path.
-        str(cfg.get("model_path") or _model_path(metadata)),
-        "--host",
-        "0.0.0.0",  # noqa: S104  # nosec B104 - runner is LAN-facing by design
-        "--port",
-        str(port),
-        # AITER is CDNA-only; on RDNA the default backend asserts at startup.
-        "--attention-backend",
-        str(cfg.get("attention_backend") or "triton"),
-    ]
-    if cfg.get("tp_size"):
-        args += ["--tp-size", str(cfg["tp_size"])]
-    if cfg.get("pp_size"):
-        args += ["--pp-size", str(cfg["pp_size"])]
-    if cfg.get("context_length"):
-        args += ["--context-length", str(cfg["context_length"])]
-    if cfg.get("mem_fraction_static"):
-        # Speculative decoding needs headroom: 0.90 segfaults the scheduler at
-        # init on a 30B/TP=4, 0.82 is fine.
-        args += ["--mem-fraction-static", str(cfg["mem_fraction_static"])]
-    if cfg.get("quantization"):
-        args += ["--quantization", str(cfg["quantization"])]
-    if cfg.get("load_format"):
-        args += ["--load-format", str(cfg["load_format"])]
-    if cfg.get("spec_algorithm"):
-        args += ["--speculative-algorithm", str(cfg["spec_algorithm"])]
-        if cfg.get("spec_num_draft_tokens"):
-            args += ["--speculative-num-draft-tokens", str(cfg["spec_num_draft_tokens"])]
-        # EAGLE (alias NEXTN) drives a checkpoint's in-file MTP head; the Qwen3.8
-        # cookbook recipe is steps 3 / topk 1 / draft tokens 4.
-        if cfg.get("spec_num_steps"):
-            args += ["--speculative-num-steps", str(cfg["spec_num_steps"])]
-        if cfg.get("spec_eagle_topk"):
-            args += ["--speculative-eagle-topk", str(cfg["spec_eagle_topk"])]
-        if cfg.get("spec_draft_model_path"):
-            args += ["--speculative-draft-model-path", str(cfg["spec_draft_model_path"])]
-    # Without --tool-call-parser a harness receives tool calls as raw text
-    # instead of structured tool_calls; qwen3_coder decodes this checkpoint's
-    # <function=..>/<parameter=..> block, hermes expects bare JSON and silently
-    # fails to parse. Per the sglang cookbook for the Qwen3 family.
-    if cfg.get("tool_call_parser"):
-        args += ["--tool-call-parser", str(cfg["tool_call_parser"])]
-    if cfg.get("reasoning_parser"):
-        args += ["--reasoning-parser", str(cfg["reasoning_parser"])]
-    # The model id a client must send defaults to the full --model-path; naming
-    # it keeps router rules and harness configs short.
-    if cfg.get("served_model_name"):
-        args += ["--served-model-name", str(cfg["served_model_name"])]
-    if cfg.get("max_mamba_cache_size"):
-        args += ["--max-mamba-cache-size", str(cfg["max_mamba_cache_size"])]
-    if cfg.get("mamba_ssm_dtype"):
-        args += ["--mamba-ssm-dtype", str(cfg["mamba_ssm_dtype"])]
-    if cfg.get("mamba_radix_cache_strategy"):
-        args += ["--mamba-radix-cache-strategy", str(cfg["mamba_radix_cache_strategy"])]
-    # llama-server exposes /metrics unconditionally; sglang needs the flag. The
-    # Status page tok/s card and prom_export both read it, and lltop polls it.
-    if cfg.get("enable_metrics", True):
-        args.append("--enable-metrics")
-    if cfg.get("disable_cuda_graph"):
-        args.append("--disable-cuda-graph")
-    flags = cfg.get("flags")
-    if flags:
-        args += [str(f) for f in flags] if isinstance(flags, list) else str(flags).split()
     return args
 
 
@@ -424,7 +345,9 @@ def build_strata_args(metadata: dict[str, Any], port: int) -> list[str]:
     """
     cfg = _config(metadata)
     engine = cfg.get("strata_args") or []
-    engine = [str(f) for f in engine] if isinstance(engine, list) else str(engine).split()
+    engine = (
+        [str(f) for f in engine] if isinstance(engine, list) else str(engine).split()
+    )
     ctx = cfg.get("ctx") or cfg.get("context") or metadata.get("context")
     if ctx and "--max-context" not in engine:
         engine += ["--max-context", str(ctx)]
@@ -451,7 +374,11 @@ def build_strata_args(metadata: dict[str, Any], port: int) -> list[str]:
         # the profile's mmproj, as for llama-server: images on (Strata reads them on the CPU)
         *(["--vision-mmproj", str(cfg["mmproj"])] if cfg.get("mmproj") else []),
         # server.py's own run-config keys (reasoning_loop_recovery, repeat_stop_tokens, ...)
-        *(["--server", json.dumps(cfg["strata_server"])] if cfg.get("strata_server") else []),
+        *(
+            ["--server", json.dumps(cfg["strata_server"])]
+            if cfg.get("strata_server")
+            else []
+        ),
         "--",
         *engine,
     ]
@@ -477,7 +404,9 @@ def build_maya_args(metadata: dict[str, Any], port: int) -> list[str]:
     """
     cfg = _config(metadata)
     engine = cfg.get("maya_args") or []
-    engine = [str(f) for f in engine] if isinstance(engine, list) else str(engine).split()
+    engine = (
+        [str(f) for f in engine] if isinstance(engine, list) else str(engine).split()
+    )
     ctx = cfg.get("ctx") or cfg.get("context") or metadata.get("context")
     if ctx and "--max-context" not in engine:
         engine += ["--max-context", str(ctx)]
@@ -493,7 +422,11 @@ def build_maya_args(metadata: dict[str, Any], port: int) -> list[str]:
         "--sampling",
         json.dumps(sampling),
         *(["--gpus", ",".join(str(g) for g in gpus)] if gpus else []),
-        *(["--server", json.dumps(cfg["maya_server"])] if cfg.get("maya_server") else []),
+        *(
+            ["--server", json.dumps(cfg["maya_server"])]
+            if cfg.get("maya_server")
+            else []
+        ),
         # the profile's mmproj, as for llama-server: images on (Maya's CPU encoder + its vocab GGUF)
         *(
             [
@@ -515,9 +448,8 @@ def build_runner_container_spec(  # noqa: C901
 ) -> DockerContainerSpec:
     """Build a Docker container spec for the project-owned runner."""
     if models_dir:
-        # sglang carries its model dir as a profile knob and lives on its own
-        # mount, so the GGUF-cache lookup neither applies nor resolves.
-        _own_mount = str(_config(metadata).get("backend") or "") in ("sglang", "strata", "maya")
+        # Strata/Maya carry their model dir as a profile knob and live on their own mount.
+        _own_mount = str(_config(metadata).get("backend") or "") in ("strata", "maya")
         if not _own_mount and not (metadata.get("model_path") or metadata.get("path")):
             metadata = {**metadata, "model_path": _model_path(metadata, models_dir)}
         cfg = _config(metadata)
@@ -539,104 +471,22 @@ def build_runner_container_spec(  # noqa: C901
         device_requests = [{"Driver": "nvidia", "Count": -1, "Capabilities": [["gpu"]]}]
         if visible_devices:
             environment["CUDA_VISIBLE_DEVICES"] = visible_devices
-    elif backend == "mixed_vulkan" or cfg.get("mixed_vulkan"):
-        # backend "mixed_vulkan", or a cluster spanning both AMD+NVIDIA
-        # (flagged via cfg["mixed_vulkan"] in _build_launch_metadata).
-        # AMD + NVIDIA in one container: AMD devices + NVIDIA runtime.
-        # Bind-mount host NVIDIA graphics libs so libEGL_nvidia.so.0 (headless Vulkan ICD)
-        # can initialize — the container runtime doesn't inject them with gpu+graphics caps.
-        devices = ["/dev/kfd", "/dev/dri", "/dev/nvidia-modeset"]
-        group_add = [config.render_group]
-        device_requests = [
-            {"Driver": "nvidia", "Count": -1, "Capabilities": [["gpu", "graphics", "utility"]]}
-        ]
-        _nlib = "/host/nvidia-libs"  # host lib dir mounted read-only into mgmt container
-        _glx_patterns = [
-            "libGLX_nvidia.so.*",
-            "libnvidia-glcore.so.*",
-            "libnvidia-glsi.so.*",
-            "libnvidia-gpucomp.so.*",
-            "libnvidia-tls.so.*",
-            "libnvidia-glvkspirv.so.*",
-            "libnvidia-present.so.*",
-        ]
-        import glob as _glob
-
-        _nvidia_libs = [
-            f
-            for pat in _glx_patterns
-            for f in _glob.glob(f"{_nlib}/{pat}")
-            if ".so." in f.split("/")[-1]
-        ]
-        binds = [
-            *[
-                f"/usr/lib/x86_64-linux-gnu/{name}:/usr/lib/x86_64-linux-gnu/{name}:ro"
-                for lib in _nvidia_libs
-                for name in (lib.split("/")[-1],)
-            ],
-        ]
-        environment["VK_ICD_FILENAMES"] = (
-            "/usr/share/vulkan/icd.d/nvidia_egl_icd.json:/usr/share/vulkan/icd.d/radeon_icd.json"
-        )
-        if visible_devices:
-            environment["GGML_VK_VISIBLE_DEVICES"] = visible_devices
-    elif cfg.get("nvidia_vulkan"):
-        # NVIDIA GPU on Vulkan backend: inject via nvidia container runtime.
-        # Use the headless EGL ICD baked into the image (libEGL_nvidia.so.0).
-        # "compute" is required: without it the runtime omits libnvidia-gpucomp.so and
-        # the Vulkan ICD fails to init ("no usable GPU"), silently falling back to CPU.
-        device_requests = [
-            {
-                "Driver": "nvidia",
-                "Count": -1,
-                "Capabilities": [["gpu", "graphics", "compute", "utility"]],
-            }
-        ]
-        environment["VK_ICD_FILENAMES"] = "/usr/share/vulkan/icd.d/nvidia_egl_icd.json"
-        if visible_devices:
-            environment["GGML_VK_VISIBLE_DEVICES"] = visible_devices
     else:
         devices = ["/dev/kfd", "/dev/dri"]
         group_add = [config.render_group]
-        if backend == "vulkan":
-            # AMD-only Vulkan: pin the radeon ICD so only Mesa RADV enumerates.
-            # The image also ships the NVIDIA ICD (present but non-functional here — no
-            # libs injected) and lavapipe (CPU software); either could otherwise perturb
-            # GGML's Vulkan device order or add a phantom device. Set unconditionally —
-            # independent of visible_devices, which is empty when the inventory has no
-            # vulkan_index for these cards.
-            environment["VK_ICD_FILENAMES"] = "/usr/share/vulkan/icd.d/radeon_icd.json"
-            if visible_devices:
-                environment["GGML_VK_VISIBLE_DEVICES"] = visible_devices
-        elif visible_devices:
+        if visible_devices:
             environment["HIP_VISIBLE_DEVICES"] = visible_devices
 
-    if backend == "sglang":
-        # Our RCCL build, with device asserts compiled out. Stock librccl needs
-        # hostcall, hostcall needs PCIe atomics, and the card on the PCH root
-        # port has none -- so any collective kernel fails to dispatch there and
-        # TP>1 including that card dies. See runner/sglang/README.
-        rccl = str(_config(metadata).get("rccl_lib_path") or "/opt/rccl/build")
-        environment["LD_LIBRARY_PATH"] = rccl
-        # sglang serves safetensors directories, which are far too large to sit
-        # alongside the GGUFs on the models cache volume, so they get their own
-        # mount. Profiles reference them as /sglang-models/<dir>.
-        sglang_models = os.environ.get("SGLANG_MODELS_DIR", "/mnt/spare/sglang-models")
-        binds.append(f"{sglang_models}:/sglang-models:ro")
-        # Persist the triton/JIT caches across restarts. Each start gets a fresh
-        # container, and a cold cache means serving-time kernel compilation --
-        # which blows the readiness probe (mgmt reports "failed to launch" while
-        # the runner is in fact still compiling) and can trip sglang's watchdog.
-        cache_dir = os.environ.get("SGLANG_CACHE_DIR", "/mnt/spare/sglang-cache")
-        binds.append(f"{cache_dir}:/root/.cache:rw")
-    elif backend == "strata":
+    if backend == "strata":
         # The Unsloth GGUF shards (read in place: experts stream from them) and setup's
         # prepared data (the pack, the MTP draft layer). Neither fits the HF cache layout,
         # and both mount at their host paths: the pack records the shards' absolute paths.
         binds.append(f"{STRATA_MODELS_DIR}:{STRATA_MODELS_DIR}:ro")
         binds.append(f"{STRATA_DATA_DIR}:{STRATA_DATA_DIR}:ro")
         # Strata's own switches are environment variables (STRATA_SPLIT_OWN, STRATA_*_TIMING, ...)
-        environment.update({str(k): str(v) for k, v in (cfg.get("strata_env") or {}).items()})
+        environment.update(
+            {str(k): str(v) for k, v in (cfg.get("strata_env") or {}).items()}
+        )
     elif backend == "maya":
         # the GGUF shards and the pack beside them (it records the shards' paths), mounted as-is
         binds.append(f"{MAYA_MODELS_DIR}:{MAYA_MODELS_DIR}:ro")
@@ -647,7 +497,9 @@ def build_runner_container_spec(  # noqa: C901
         binds.append(f"{MAYA_WEIGHTS_DIR}:{MAYA_WEIGHTS_DIR}:ro")
         maya_args = cfg.get("maya_args") or []
         maya_args = (
-            [str(f) for f in maya_args] if isinstance(maya_args, list) else maya_args.split()
+            [str(f) for f in maya_args]
+            if isinstance(maya_args, list)
+            else maya_args.split()
         )
         if "--pack" in maya_args:
             # DeepSeek (maya-ds4): the Engram shards' real home, and its pack writable - the engine
@@ -657,14 +509,16 @@ def build_runner_container_spec(  # noqa: C901
             binds.append(f"{pack}:{pack}:rw")
         elif "--model" in maya_args:
             # Inkling 2 (maya-ik2): its maya-ik2/ folder beside the GGUF, writable (what it learns)
-            ik2_dir = str(Path(maya_args[maya_args.index("--model") + 1]).parent / "maya-ik2")
+            ik2_dir = str(
+                Path(maya_args[maya_args.index("--model") + 1]).parent / "maya-ik2"
+            )
             binds.append(f"{ik2_dir}:{ik2_dir}:rw")
         # Maya's switches are env vars (MAYA_GLM_*: server.py maps them to STRATA_GLM_*)
-        environment.update({str(k): str(v) for k, v in (cfg.get("maya_env") or {}).items()})
+        environment.update(
+            {str(k): str(v) for k, v in (cfg.get("maya_env") or {}).items()}
+        )
 
-    if backend == "sglang":
-        command = build_sglang_args(metadata, port=config.port)
-    elif backend == "strata":
+    if backend == "strata":
         command = build_strata_args(metadata, port=config.port)
     elif backend == "maya":
         command = build_maya_args(metadata, port=config.port)
@@ -718,13 +572,18 @@ def docker_api(
 
 class DockerRunner:
     def __init__(
-        self, config: DockerRunnerConfig, models_dir: Path, host_models_dir: Path | None = None
+        self,
+        config: DockerRunnerConfig,
+        models_dir: Path,
+        host_models_dir: Path | None = None,
     ):
         self.config = config
         self.models_dir = models_dir
         self.host_models_dir = host_models_dir or models_dir
 
-    def _docker_json(self, method: str, path: str, body: str | None = None) -> dict[str, Any]:
+    def _docker_json(
+        self, method: str, path: str, body: str | None = None
+    ) -> dict[str, Any]:
         return docker_api(method, path, body, self.config.socket_path)
 
     def stop(self) -> None:
@@ -777,7 +636,11 @@ class DockerRunner:
             "RestartPolicy": {"Name": "on-failure", "MaximumRetryCount": 10},
             "Binds": binds,
             "Devices": [
-                {"PathOnHost": device, "PathInContainer": device, "CgroupPermissions": "rwm"}
+                {
+                    "PathOnHost": device,
+                    "PathInContainer": device,
+                    "CgroupPermissions": "rwm",
+                }
                 for device in spec.devices
             ],
             "GroupAdd": spec.group_add,

@@ -1,26 +1,121 @@
 {
   "$schema": "https://opencode.ai/config.json",
-  "model": "local-llm-router/router",
+  "model": "localllm/auto",
   "provider": {
-    "local-llm-router": {
+    "localllm": {
       "npm": "@ai-sdk/openai-compatible",
-      "name": "local-llm router",
+      "name": "LocalLLM",
       "options": {
         "baseURL": "http://127.0.0.1:3200/v1",
         "apiKey": "dummy-local-llm"
       },
       "models": {
-        "router": {
-          "name": "local-llm router",
+        "auto": {
+          "name": "Local LLM (auto-routed)",
           "limit": {
-            "context": 256000,
-            "output": 128000
+            "context": 516096,
+            "output": 262144
+          },
+          "attachment": true,
+          "options": {
+            "reasoningEffort": "high",
+            "temperature": 1,
+            "topP": 1,
+            "presencePenalty": 0,
+            "topK": 0
+          },
+          "variants": {
+            "low": {
+              "reasoningEffort": "low",
+              "temperature": 1,
+              "topP": 1,
+              "presencePenalty": 0,
+              "topK": 0
+            },
+            "medium": {
+              "reasoningEffort": "medium",
+              "temperature": 1,
+              "topP": 1,
+              "presencePenalty": 0,
+              "topK": 0
+            },
+            "high": {
+              "reasoningEffort": "high",
+              "temperature": 1,
+              "topP": 1,
+              "presencePenalty": 0,
+              "topK": 0
+            },
+            "max": {
+              "reasoningEffort": "max",
+              "temperature": 1,
+              "topP": 1,
+              "presencePenalty": 0,
+              "topK": 0
+            }
+          },
+          "modalities": {
+            "input": [
+              "text",
+              "image"
+            ],
+            "output": [
+              "text"
+            ]
+          }
+        }
+      }
+    },
+    "fed": {
+      "npm": "@ai-sdk/openai-compatible",
+      "name": "fed P40 (Maya)",
+      "options": {
+        "baseURL": "http://192.168.2.73:8080/v1",
+        "apiKey": "dummy-local-llm"
+      },
+      "models": {
+        "qwen4-35b-a3b": {
+          "name": "Qwen4 35B-A3B (fed P40)",
+          "limit": {
+            "context": 131072,
+            "output": 40960
+          },
+          "options": {
+            "reasoningEffort": "high",
+            "temperature": 1,
+            "topP": 0.95,
+            "topK": 20
+          },
+          "variants": {
+            "low": {
+              "reasoningEffort": "low"
+            },
+            "medium": {
+              "reasoningEffort": "medium"
+            },
+            "high": {
+              "reasoningEffort": "high"
+            }
+          },
+          "modalities": {
+            "input": [
+              "text",
+              "image"
+            ],
+            "output": [
+              "text"
+            ]
           }
         }
       }
     }
   },
+  "experimental": {
+    "openTelemetry": false
+  },
   "compaction": {
-    "prune": false
+    "auto": true,
+    "prune": false,
+    "reserved": 154828
   }
 }

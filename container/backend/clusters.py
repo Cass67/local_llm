@@ -14,24 +14,13 @@ from .gpu_inventory import GpuInfo
 
 _VALID_BACKENDS = {
     "rocm",
-    "rocmmain",
-    "rocmmainmtp",
-    "rocmunsloth",
-    "rocmunslothsrc",
-    "vulkan",
     "cuda",
-    "sglang",
     "strata",
     "maya",
 }
 _SINGLE_VENDOR_BACKENDS = {
     "rocm": "amd",
-    "rocmmain": "amd",
-    "rocmmainmtp": "amd",
-    "rocmunsloth": "amd",
-    "rocmunslothsrc": "amd",
     "cuda": "nvidia",
-    "sglang": "amd",
     "strata": "amd",
     "maya": "amd",
 }
@@ -116,7 +105,9 @@ def _validate_cluster(
     name: str, gpu_pci_ids: list[str], backend: str, inventory: list[GpuInfo]
 ) -> None:
     if backend not in _VALID_BACKENDS:
-        raise ValueError(f"backend must be one of: {', '.join(sorted(_VALID_BACKENDS))}")
+        raise ValueError(
+            f"backend must be one of: {', '.join(sorted(_VALID_BACKENDS))}"
+        )
     if not gpu_pci_ids:
         raise ValueError("cluster must include at least one GPU")
 
@@ -169,11 +160,19 @@ def visible_devices_for(cluster: ClusterDef, inventory: list[GpuInfo]) -> str:
         # Container enumerates NVIDIA (via nvidia_egl ICD) before AMD (via radeon ICD).
         # Assign sequential indices: NVIDIA cards first, then AMD by rocm_index.
         nvidia = sorted(
-            [g for g in inventory if g.pci_id in set(cluster.gpu_pci_ids) and g.vendor == "nvidia"],
+            [
+                g
+                for g in inventory
+                if g.pci_id in set(cluster.gpu_pci_ids) and g.vendor == "nvidia"
+            ],
             key=lambda g: g.cuda_index or 0,
         )
         amd = sorted(
-            [g for g in inventory if g.pci_id in set(cluster.gpu_pci_ids) and g.vendor == "amd"],
+            [
+                g
+                for g in inventory
+                if g.pci_id in set(cluster.gpu_pci_ids) and g.vendor == "amd"
+            ],
             key=lambda g: g.rocm_index or 0,
         )
         return ",".join(str(i) for i in range(len(nvidia) + len(amd)))

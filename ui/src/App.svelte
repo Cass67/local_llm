@@ -7,8 +7,6 @@
   import Benchmarks from './routes/Benchmarks.svelte';
   import Architecture from './routes/Architecture.svelte';
   import Profiles from './routes/Profiles.svelte';
-  import Coding from './routes/Coding.svelte';
-  import Tuning from './routes/Tuning.svelte';
   import Header from './components/Header.svelte';
 
   const routes = {
@@ -18,13 +16,10 @@
     '/logs': Logs,
     '/status': Status,
     '/benchmarks': Benchmarks,
-    // The leaderboard moved onto the Benchmarks page; keep the old URL working
-    // for bookmarks and tabs left open from before the merge.
+    // Keep legacy URLs working for bookmarks.
     '/leaderboard': Benchmarks,
     '/architecture': Architecture,
     '/profiles': Profiles,
-    '/coding': Coding,
-    '/tuning': Tuning,
   };
 </script>
 
@@ -43,6 +38,6 @@
   }
   main {
     flex: 1;
-    padding: 1rem;
+    padding: 0.85rem 1rem;
   }
 </style>

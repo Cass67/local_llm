@@ -19,19 +19,18 @@ from .routes.logs import router as logs_router
 from .routes.manage import router as manage_router
 from .routes.models import router as models_router
 from .routes.openai import router as openai_router
-from .routes.pi import router as pi_router
 from .routes.profiles import router as profiles_router
 from .routes.quality import router as quality_router
 from .routes.router_config import router as router_config_router
 from .routes.runner import router as runner_router
 from .routes.search import router as search_router
-from .routes.speed_bench import router as speed_bench_router
 from .routes.stats import router as stats_router
-from .routes.sweep import router as sweep_router
 from .routes.switch import router as switch_router
 from .routes.update import router as update_router
 
-logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s %(message)s")
+logging.basicConfig(
+    level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s %(message)s"
+)
 
 app = FastAPI(title="local-llm-server", version=VERSION)
 
@@ -42,7 +41,9 @@ async def startup_events():
 
     from .routes.stats import start_gpu_sampling
 
-    await asyncio.to_thread(active_runners.restore_desired, _resolve_accepted_for_restore)
+    await asyncio.to_thread(
+        active_runners.restore_desired, _resolve_accepted_for_restore
+    )
     asyncio.create_task(_idle_unload_loop())
     start_gpu_sampling()
 
@@ -69,14 +70,15 @@ def _resolve_accepted_for_restore(family: str) -> dict:
 @app.middleware("http")
 async def local_llm_api_prefix(request, call_next):
     if request.scope.get("path", "").startswith("/api/local-llm/"):
-        request.scope["path"] = "/api/" + request.scope["path"].removeprefix("/api/local-llm/")
+        request.scope["path"] = "/api/" + request.scope["path"].removeprefix(
+            "/api/local-llm/"
+        )
     return await call_next(request)
 
 
 app.include_router(models_router)
 app.include_router(switch_router)
 app.include_router(logs_router)
-app.include_router(pi_router)
 app.include_router(chat_router)
 app.include_router(search_router)
 app.include_router(manage_router)
@@ -92,8 +94,6 @@ app.include_router(profiles_router)
 app.include_router(update_router)
 app.include_router(agents_router)
 app.include_router(agents_redirect_router)
-app.include_router(speed_bench_router)
-app.include_router(sweep_router)
 app.include_router(quality_router)
 app.include_router(bakeoff_router)
 

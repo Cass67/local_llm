@@ -34,7 +34,7 @@ BUILD_LOG_PREFIX = "build-"
 # Only backends built from a plain ggml-org/llama.cpp checkout belong here: the rebuild
 # passes --build-arg LLAMA_CPP_REF=<upstream sha>, which would drop the patch series on a
 # backend like rocmmainmtp.
-_BACKENDS = ("vulkan", "rocm", "cuda", "rocmmain")
+_BACKENDS = ("rocm", "cuda")
 
 _gh_cache: dict[str, tuple[float, httpx.Response]] = {}
 
@@ -65,7 +65,10 @@ class GitHub:
         if hit and hit[0] > time.monotonic():
             return hit[1]
         resp = await self._client.get(url, **kw)  # ty: ignore[possibly-unbound-attribute]
-        if resp.status_code in (403, 429) and resp.headers.get("x-ratelimit-remaining") == "0":
+        if (
+            resp.status_code in (403, 429)
+            and resp.headers.get("x-ratelimit-remaining") == "0"
+        ):
             raise HTTPException(429, _rate_limit_message(resp))
         if resp.status_code == 200:
             _gh_cache[key] = (time.monotonic() + GITHUB_CACHE_TTL, resp)
@@ -85,16 +88,15 @@ def _rate_limit_message(resp: httpx.Response) -> str:
     )
 
 
-# The coding-agent image (pi + opencode) is version-pinned by build arg, so a
-# plain `docker compose build` is a cache hit and never picks up new releases.
+# The coding-agent image (OpenCode v2 web server) is version-pinned by build arg
+# and stamped with opencode.version label.
 AGENTS_SRC_DIR = Path(os.environ.get("AGENTS_SRC_DIR", "/app/agents"))
 AGENTS_IMAGE = os.environ.get("AGENTS_IMAGE", "local-llm-agents:latest")
-# id -> (npm package, Dockerfile build arg, container using it, platform package)
-# opencode ships its binary in per-platform packages that are published a few
-# minutes after the release itself, so `latest` is briefly uninstallable.
+OPENCODE_GITHUB_REPO = "anomalyco/opencode"
+OPENCODE_VERSION_LABEL = "opencode.version"
+OPENCODE_CONTAINER = "local-llm-opencode-web"
 AGENT_PACKAGES = {
-    "pi": ("@earendil-works/pi-coding-agent", "PI_VERSION", "local-llm-pi-web", None),
-    "opencode": ("opencode-ai", "OPENCODE_VERSION", "local-llm-opencode", "opencode-linux-x64"),
+    "opencode": (OPENCODE_GITHUB_REPO, "OPENCODE_VERSION", OPENCODE_CONTAINER, None),
 }
 NPM_REGISTRY = "https://registry.npmjs.org"
 
@@ -127,16 +129,6 @@ SERVICES: dict[str, dict] = {
         "version_label": "langfuse.version",
     },
 }
-
-# unslothai/llama.cpp is vendored by tag, not by upstream sha: their release is an
-# ephemeral CI merge of a base plus a pinned PR set, so the release notes are the only
-# changelog there is. A rebuild here passes the tag as a build arg and stamps it as a label,
-# so the built image is the source of truth for what is running; the Dockerfile ARG is only
-# the fallback default. scripts/update-unsloth.sh additionally rewrites that ARG in the repo.
-UNSLOTH_REPO = "unslothai/llama.cpp"
-UNSLOTH_ASSET_SUFFIX = "linux-x64-rocm-gfx110X.tar.gz"  # gfx1100 = 7900 XT
-UNSLOTH_TAG_LABEL = "unsloth.tag"
-UNSLOTH_VARIANTS = {"rocmunsloth": "prebuilt release tarball"}
 
 # image id -> short sha, so we only `docker run --version` once per image build
 _version_cache: dict[str, str] = {}
@@ -203,7 +195,9 @@ def _image_commit(image: str) -> tuple[bool, str | None]:
     if result.returncode != 0:
         return False, None
     image_id, _, label = result.stdout.strip().partition(" ")
-    if label and label != "<no value>":  # docker prints "<no value>" for a missing label
+    if (
+        label and label != "<no value>"
+    ):  # docker prints "<no value>" for a missing label
         return True, label[:12]
     if image_id in _version_cache:
         return True, _version_cache[image_id]
@@ -215,7 +209,9 @@ def _image_commit(image: str) -> tuple[bool, str | None]:
     except (OSError, subprocess.TimeoutExpired):
         return True, None
     out = result.stdout + result.stderr
-    match = re.search(r"\(([0-9a-f]{7,40})\)", out) or re.search(r"commit ([0-9a-f]{7,40})", out)
+    match = re.search(r"\(([0-9a-f]{7,40})\)", out) or re.search(
+        r"commit ([0-9a-f]{7,40})", out
+    )
     if match:
         _version_cache[image_id] = match.group(1)
         return True, match.group(1)
@@ -234,7 +230,11 @@ HISTORY_PAGES = 5
 
 
 async def _branch_history(
-    client, repo: str, branch: str, until: Collection[str] = (), pages: int = HISTORY_PAGES
+    client,
+    repo: str,
+    branch: str,
+    until: Collection[str] = (),
+    pages: int = HISTORY_PAGES,
 ) -> list[dict]:
     """Newest-first commits on a branch, stopping once every sha in `until` is in hand."""
     history: list[dict] = []
@@ -269,7 +269,9 @@ async def update_status():
     current_shas: set[str] = set()
     for backend, image in _distinct_images().items():
         present, commit = _image_commit(image)
-        backends.append({"backend": backend, "image": image, "present": present, "commit": commit})
+        backends.append(
+            {"backend": backend, "image": image, "present": present, "commit": commit}
+        )
         if present and commit:
             current_shas.add(commit)
 
@@ -327,10 +329,12 @@ async def commit_detail(sha: str):
             if pulls:
                 pr = pulls[0]
                 comments = await get(
-                    f"{GITHUB_API}/issues/{pr['number']}/comments", params={"per_page": 30}
+                    f"{GITHUB_API}/issues/{pr['number']}/comments",
+                    params={"per_page": 30},
                 )
                 reviews = await get(
-                    f"{GITHUB_API}/pulls/{pr['number']}/comments", params={"per_page": 30}
+                    f"{GITHUB_API}/pulls/{pr['number']}/comments",
+                    params={"per_page": 30},
                 )
                 pull = {
                     "number": pr["number"],
@@ -347,7 +351,9 @@ async def commit_detail(sha: str):
                             "date": c["created_at"],
                             "path": c.get("path"),
                         }
-                        for c in sorted(comments + reviews, key=lambda c: c["created_at"])
+                        for c in sorted(
+                            comments + reviews, key=lambda c: c["created_at"]
+                        )
                     ],
                 }
         except httpx.HTTPError as e:
@@ -375,107 +381,81 @@ async def commit_detail(sha: str):
     }
 
 
-def _parse_npm_versions(payload: str) -> dict[str, str]:
-    """package -> version, from `npm ls -g --depth=0 --json`."""
-    try:
-        deps = json.loads(payload).get("dependencies") or {}
-    except (json.JSONDecodeError, AttributeError):
-        return {}
-    return {
-        name: info["version"]
-        for name, info in deps.items()
-        if isinstance(info, dict) and info.get("version")
-    }
+_VERSION_RE = re.compile(r"v?(\d+\.\d+\.\d+)\b")
 
 
-# image id -> installed npm versions, so we shell into the image once per build
-_agent_version_cache: dict[str, dict[str, str]] = {}
+def _parse_opencode_version(text: str) -> str | None:
+    """Extract semver from `opencode --version` output (e.g. 'opencode v2.6.7')."""
+    m = _VERSION_RE.search(text or "")
+    return m.group(1) if m else None
 
 
-def _installed_agent_versions() -> tuple[bool, dict[str, str]]:
+# image id -> installed opencode version, so we shell into the image at most once per build
+_agent_version_cache: dict[str, str | None] = {}
+
+
+def _installed_opencode_version() -> tuple[bool, str | None]:
+    present, labels, _ = _image_meta(AGENTS_IMAGE)
+    if not present:
+        return False, None
+    if label_ver := labels.get(OPENCODE_VERSION_LABEL):
+        return True, label_ver.lstrip("v")
     try:
         result = _docker("image", "inspect", "-f", "{{.Id}}", AGENTS_IMAGE)
     except (OSError, subprocess.TimeoutExpired):
-        return False, {}
-    if result.returncode != 0:
-        return False, {}
+        return True, None
     image_id = result.stdout.strip()
     if image_id not in _agent_version_cache:
         try:
-            listing = _docker(
-                "run", "--rm", AGENTS_IMAGE, "npm", "ls", "-g", "--depth=0", "--json", timeout=120
+            ver = _docker(
+                "run",
+                "--rm",
+                "--entrypoint",
+                "opencode",
+                AGENTS_IMAGE,
+                "--version",
+                timeout=30,
+            )
+            _agent_version_cache[image_id] = _parse_opencode_version(
+                ver.stdout + ver.stderr
             )
         except (OSError, subprocess.TimeoutExpired):
-            return True, {}
-        _agent_version_cache[image_id] = _parse_npm_versions(listing.stdout)
+            return True, None
     return True, _agent_version_cache[image_id]
 
 
-async def _npm_latest(client: httpx.AsyncClient, package: str) -> str | None:
-    resp = await client.get(f"{NPM_REGISTRY}/{package}/latest")
-    if resp.status_code != 200:
-        return None
-    return resp.json().get("version")
-
-
-async def _installable_version(
-    client: httpx.AsyncClient, package: str, platform_package: str | None
-) -> str | None:
-    """Newest release whose platform package is also published — see AGENT_PACKAGES."""
-    latest = await _npm_latest(client, package)
-    if not latest or not platform_package:
-        return latest
-
-    async def published(version: str) -> bool:
-        resp = await client.get(f"{NPM_REGISTRY}/{platform_package}/{version}")
-        return resp.status_code == 200
-
-    if await published(latest):
-        return latest
-    doc = await client.get(f"{NPM_REGISTRY}/{package}", headers=NPM_ABBREVIATED)
-    if doc.status_code != 200:
-        return None
-    # Registry order is publication order. Prereleases (0.0.0-dev-*) are published
-    # continuously and never carry platform packages, so they are not candidates.
-    # Walk back a few stable releases, no further: a longer gap means something
-    # other than a publish race is wrong.
-    stable = [v for v in doc.json().get("versions", {}) if "-" not in v and v != latest]
-    for version in stable[-5:][::-1]:
-        if await published(version):
-            return version
-    return None
+async def _latest_opencode_release() -> str | None:
+    """Latest OpenCode v2 release version (without leading 'v') from GitHub."""
+    async with GitHub(timeout=20.0) as client:
+        resp = await client.get(
+            f"{GITHUB_REPOS}/{OPENCODE_GITHUB_REPO}/releases/latest"
+        )
+        resp.raise_for_status()
+        tag = str(resp.json().get("tag_name") or "").strip()
+        return tag.lstrip("v") or None
 
 
 @router.get("/agents")
 async def agents_status():
-    """Installed vs latest pi/opencode in the coding-agent image."""
-    present, installed = _installed_agent_versions()
-    async with httpx.AsyncClient(timeout=15.0) as client:
-        try:
-            latest = {
-                agent_id: await _installable_version(client, package, platform)
-                for agent_id, (package, _, _, platform) in AGENT_PACKAGES.items()
-            }
-        except httpx.HTTPError as e:
-            raise HTTPException(502, f"npm registry unreachable: {e}") from e
+    """Installed vs latest OpenCode v2 release in the coding-agent image."""
+    present, current = _installed_opencode_version()
+    try:
+        latest = await _latest_opencode_release()
+    except httpx.HTTPError as e:
+        raise HTTPException(502, f"GitHub unreachable: {e}") from e
 
     return {
         "image": AGENTS_IMAGE,
         "present": present,
         "packages": [
             {
-                "id": agent_id,
-                "package": package,
-                "container": container,
-                "current": installed.get(package),
-                "latest": latest[agent_id],
-                "outdated": bool(
-                    latest[agent_id]
-                    and installed.get(package)
-                    and latest[agent_id] != installed[package]
-                ),
+                "id": "opencode",
+                "package": OPENCODE_GITHUB_REPO,
+                "container": OPENCODE_CONTAINER,
+                "current": current,
+                "latest": latest,
+                "outdated": bool(latest and current and latest != current),
             }
-            for agent_id, (package, _, container, _p) in AGENT_PACKAGES.items()
         ],
     }
 
@@ -492,7 +472,16 @@ def _recreate_container(name: str, image: str | None = None) -> None:
     cfg = info["Config"]
     payload = {
         key: cfg[key]
-        for key in ("Image", "Cmd", "Entrypoint", "Env", "User", "WorkingDir", "Labels", "Tty")
+        for key in (
+            "Image",
+            "Cmd",
+            "Entrypoint",
+            "Env",
+            "User",
+            "WorkingDir",
+            "Labels",
+            "Tty",
+        )
         if key in cfg
     }
     if image:
@@ -505,13 +494,10 @@ def _recreate_container(name: str, image: str | None = None) -> None:
 
 
 def _run_agents_build(job: dict, versions: dict[str, str]) -> None:
-    build_args = []
-    for agent_id, version in versions.items():
-        build_args += ["--build-arg", f"{AGENT_PACKAGES[agent_id][1]}={version}"]
+    version = versions["opencode"]
     with open(_job_log(job["id"]), "w") as log:
         job["current"] = "agents"
-        pinned = ", ".join(f"{a} {v}" for a, v in versions.items())
-        log.write(f"\n=== Building {AGENTS_IMAGE} ({pinned}) ===\n")
+        log.write(f"\n=== Building {AGENTS_IMAGE} (opencode v{version}) ===\n")
         log.flush()
         proc = subprocess.Popen(  # nosec B603 B607  # noqa: S603
             [  # noqa: S607
@@ -520,7 +506,10 @@ def _run_agents_build(job: dict, versions: dict[str, str]) -> None:
                 "--network",
                 "host",
                 "--pull",
-                *build_args,
+                "--build-arg",
+                f"OPENCODE_VERSION={version}",
+                "--label",
+                f"{OPENCODE_VERSION_LABEL}={version}",
                 "-t",
                 AGENTS_IMAGE,
                 str(AGENTS_SRC_DIR),
@@ -531,40 +520,39 @@ def _run_agents_build(job: dict, versions: dict[str, str]) -> None:
         code = proc.wait()
         job["results"]["agents"] = code
         _agent_version_cache.clear()
-        # The image tag is unchanged, so the running containers keep the old one
-        # until they are re-created -- unlike runners, nothing else relaunches them.
         if code == 0:
-            for agent_id in versions:
-                name = AGENT_PACKAGES[agent_id][2]
-                try:
-                    _recreate_container(name)
-                    log.write(f"recreated {name}\n")
-                except (RuntimeError, OSError) as exc:
-                    log.write(f"failed to recreate {name}: {exc}\n")
-                    job["results"]["agents"] = 1
-                log.flush()
+            try:
+                _recreate_container(OPENCODE_CONTAINER)
+                log.write(f"recreated {OPENCODE_CONTAINER}\n")
+            except (RuntimeError, OSError) as exc:
+                log.write(f"failed to recreate {OPENCODE_CONTAINER}: {exc}\n")
+                job["results"]["agents"] = 1
+            log.flush()
     _finish(job)
 
 
 @router.post("/agents/build")
 async def start_agents_build():
-    """Rebuild the coding-agent image at the latest pi/opencode releases and restart both."""
+    """Rebuild the coding-agent image at the latest OpenCode v2 release and restart it."""
     if not (AGENTS_SRC_DIR / "Dockerfile").exists():
-        raise HTTPException(500, f"agent sources not found in image at {AGENTS_SRC_DIR}")
+        raise HTTPException(
+            500, f"agent sources not found in image at {AGENTS_SRC_DIR}"
+        )
 
-    async with httpx.AsyncClient(timeout=15.0) as client:
-        try:
-            versions = {}
-            for agent_id, (package, _, _, platform) in AGENT_PACKAGES.items():
-                version = await _installable_version(client, package, platform)
-                if not version:
-                    raise HTTPException(502, f"no installable version for {package}")
-                versions[agent_id] = version
-        except httpx.HTTPError as e:
-            raise HTTPException(502, f"npm registry unreachable: {e}") from e
+    try:
+        version = await _latest_opencode_release()
+        if not version:
+            raise HTTPException(
+                502, f"no latest release found for {OPENCODE_GITHUB_REPO}"
+            )
+    except httpx.HTTPError as e:
+        raise HTTPException(502, f"GitHub unreachable: {e}") from e
 
+    versions = {"opencode": version}
     job = _claim_job("agents", ["agents"])
-    threading.Thread(target=_run_agents_build, args=(job, versions), daemon=True).start()
+    threading.Thread(
+        target=_run_agents_build, args=(job, versions), daemon=True
+    ).start()
     return {"status": "started", "versions": versions}
 
 
@@ -572,7 +560,11 @@ def _image_meta(image: str) -> tuple[bool, dict[str, str], list[str]]:
     """(present, labels, repo_tags) for a local image."""
     try:
         result = _docker(
-            "image", "inspect", "-f", "{{json .Config.Labels}}|{{json .RepoTags}}", image
+            "image",
+            "inspect",
+            "-f",
+            "{{json .Config.Labels}}|{{json .RepoTags}}",
+            image,
         )
     except (OSError, subprocess.TimeoutExpired):
         return False, {}, []
@@ -656,7 +648,9 @@ async def services_status():
     """Installed vs upstream for the chat and tracing containers."""
     async with GitHub(timeout=20.0) as client:
         try:
-            rows = [await _service_row(client, sid, svc) for sid, svc in SERVICES.items()]
+            rows = [
+                await _service_row(client, sid, svc) for sid, svc in SERVICES.items()
+            ]
         except httpx.HTTPError as e:
             raise HTTPException(502, f"upstream unreachable: {e}") from e
     return {"services": rows}
@@ -718,144 +712,15 @@ async def start_service_update(service_id: str):
             except httpx.HTTPError as e:
                 raise HTTPException(502, f"GitHub unreachable: {e}") from e
         if not ref:
-            raise HTTPException(502, f"no {svc['series']}x release found for {svc['repo']}")
+            raise HTTPException(
+                502, f"no {svc['series']}x release found for {svc['repo']}"
+            )
 
     job = _claim_job(service_id, [service_id])
-    threading.Thread(target=_run_service_update, args=(job, svc, ref), daemon=True).start()
-    return {"status": "started", "ref": ref}
-
-
-@router.get("/unsloth")
-async def unsloth_status():
-    """Vendored unslothai/llama.cpp pin vs their newest gfx110X release, with the notes."""
-    variants = []
-    for backend, note in UNSLOTH_VARIANTS.items():
-        present, labels, _ = _image_meta(config.RUNNER_IMAGES[backend])
-        variants.append(
-            {
-                "backend": backend,
-                "note": note,
-                "image": config.RUNNER_IMAGES[backend],
-                "present": present,
-                # The label the build stamped on is the only record of a variant's tag: the
-                # Dockerfiles carry no default to fall back to, on purpose. An image from
-                # before the label reads as None -- unknown, not "the pin in the repo".
-                "tag": labels.get(UNSLOTH_TAG_LABEL),
-            }
-        )
-
-    async with GitHub(timeout=20.0) as client:
-        try:
-            resp = await client.get(
-                f"{GITHUB_REPOS}/{UNSLOTH_REPO}/releases", params={"per_page": 20}
-            )
-            resp.raise_for_status()
-        except httpx.HTTPError as e:
-            raise HTTPException(502, f"GitHub unreachable: {e}") from e
-    releases = resp.json()
-
-    # A release whose ROCm leg failed publishes with no gfx110X asset; bumping to it
-    # would break the build, so it is not "the latest" for our purposes.
-    latest = next(
-        (
-            r
-            for r in releases
-            if any(a["name"].endswith(UNSLOTH_ASSET_SUFFIX) for a in r.get("assets", []))
-        ),
-        None,
-    )
-
-    pins = [v["tag"] for v in variants if v["tag"]]
-    tags = [r["tag_name"] for r in releases]
-    oldest_pin = max((tags.index(t) for t in pins if t in tags), default=None)
-    for v in variants:
-        v["behind"] = tags.index(v["tag"]) if v["tag"] in tags else None
-        v["outdated"] = bool(v["behind"])
-
-    # Include the pinned release itself, so the notes for what is running are readable
-    # even when there is nothing newer.
-    shown = releases[: oldest_pin + 1] if oldest_pin is not None else releases[:1]
-    return {
-        "repo": UNSLOTH_REPO,
-        "variants": variants,
-        "latest": (
-            {
-                "tag": latest["tag_name"],
-                "date": latest.get("published_at"),
-                "url": latest["html_url"],
-            }
-            if latest
-            else None
-        ),
-        "releases": [  # newest first, same order the table reads
-            {
-                "tag": r["tag_name"],
-                "current": r["tag_name"] in pins,
-                "date": r.get("published_at"),
-                "url": r["html_url"],
-                "body": (r.get("body") or "").strip(),
-                "buildable": any(
-                    a["name"].endswith(UNSLOTH_ASSET_SUFFIX) for a in r.get("assets", [])
-                ),
-            }
-            for r in shown
-        ],
-    }
-
-
-async def _latest_unsloth(client) -> tuple[str, str]:
-    """(tag, asset) of the newest release that actually carries a gfx110X build."""
-    try:
-        resp = await client.get(f"{GITHUB_REPOS}/{UNSLOTH_REPO}/releases", params={"per_page": 20})
-        resp.raise_for_status()
-    except httpx.HTTPError as e:
-        raise HTTPException(502, f"GitHub unreachable: {e}") from e
-    for release in resp.json():
-        for asset in release.get("assets", []):
-            if asset["name"].endswith(UNSLOTH_ASSET_SUFFIX):
-                return release["tag_name"], asset["name"]
-    raise HTTPException(502, f"no release with a {UNSLOTH_ASSET_SUFFIX} asset")
-
-
-def _run_unsloth_build(job: dict, backend: str, image: str, args: dict[str, str]) -> None:
-    with open(_job_log(job["id"]), "w") as log:
-        job["current"] = backend
-        log.write(f"\n=== Building {image} @ {args['UNSLOTH_TAG']} ===\n")
-        log.flush()
-        cmd = ["docker", "build", "--network", "host"]
-        for key, value in args.items():
-            cmd += ["--build-arg", f"{key}={value}"]
-        cmd += [
-            "--label",
-            f"{UNSLOTH_TAG_LABEL}={args['UNSLOTH_TAG']}",
-            "-t",
-            image,
-            str(RUNNER_SRC_DIR / backend),
-        ]
-        proc = subprocess.Popen(cmd, stdout=log, stderr=subprocess.STDOUT)  # nosec B603  # noqa: S603
-        job["results"][backend] = proc.wait()
-    _finish(job)
-
-
-@router.post("/unsloth/{backend}/build")
-async def start_unsloth_build(backend: str):
-    """Rebuild one unsloth runner variant at their newest gfx110X release."""
-    if backend not in UNSLOTH_VARIANTS:
-        raise HTTPException(404, f"unknown unsloth variant '{backend}'")
-    if not (RUNNER_SRC_DIR / backend / "Dockerfile").exists():
-        raise HTTPException(500, f"runner sources for '{backend}' not found in image")
-
-    async with GitHub(timeout=20.0) as client:
-        tag, asset = await _latest_unsloth(client)
-        args = {"UNSLOTH_TAG": tag, "UNSLOTH_ASSET": asset}
-
-    job = _claim_job(backend, [backend])
     threading.Thread(
-        target=_run_unsloth_build,
-        args=(job, backend, config.RUNNER_IMAGES[backend], args),
-        daemon=True,
+        target=_run_service_update, args=(job, svc, ref), daemon=True
     ).start()
-    return {"status": "started", "tag": tag, "args": args}
+    return {"status": "started", "ref": ref}
 
 
 def _run_builds(job: dict, targets: list[tuple[str, str]], ref: str) -> None:
@@ -911,7 +776,9 @@ async def start_build(req: BuildRequest):
         if backend not in _BACKENDS:
             raise HTTPException(400, f"unknown backend '{backend}'")
         if not (RUNNER_SRC_DIR / backend / "Dockerfile").exists():
-            raise HTTPException(500, f"runner sources for '{backend}' not found in image")
+            raise HTTPException(
+                500, f"runner sources for '{backend}' not found in image"
+            )
         targets.append((backend, config.RUNNER_IMAGES[backend]))
     if not targets:
         raise HTTPException(400, "no backends given")
@@ -952,7 +819,10 @@ async def build_status():
 @router.get("/regression")
 async def regression_report():
     """Most recent post-rebuild throughput comparison, plus the known-good baselines."""
-    return {"report": regression.last_report(), "baselines": regression.load_baselines()}
+    return {
+        "report": regression.last_report(),
+        "baselines": regression.load_baselines(),
+    }
 
 
 @router.post("/regression/run")

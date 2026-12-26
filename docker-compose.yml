@@ -23,7 +23,6 @@ services:
       - ${LOCAL_LLM_STATE_DIR:-${HOME}/.local/share/local_llm}:/state
       - ${HF_CACHE_DIR:-${HOME}/.cache/huggingface/hub}:/models
       - /var/run/docker.sock:/var/run/docker.sock
-      - /usr/lib/x86_64-linux-gnu:/host/nvidia-libs:ro  # needed for mixed_vulkan: mgmt globs NVIDIA graphics libs from here to bind-mount into runner
       - ./configs:/configs
       # Maya/Strata weights, at their host paths, so the Models page can see what is on disk
       - /mnt/models:/mnt/models:ro
@@ -35,12 +34,10 @@ services:
       MODELS_CACHE_DIR: /models
       HOST_MODELS_CACHE_DIR: ${HF_CACHE_DIR:-${HOME}/.cache/huggingface/hub}
       DOCKER_SOCKET: /var/run/docker.sock
-      RUNNER_IMAGE_VULKAN: ${RUNNER_IMAGE_VULKAN:-local-llm-runner-vulkan:latest}
       RUNNER_IMAGE_ROCM: ${RUNNER_IMAGE_ROCM:-local-llm-runner-rocm:latest}
-      RUNNER_IMAGE_ROCMMAIN: ${RUNNER_IMAGE_ROCMMAIN:-local-llm-runner-rocmmain:latest}
-      RUNNER_IMAGE_ROCMMAINMTP: ${RUNNER_IMAGE_ROCMMAINMTP:-local-llm-runner-rocmmainmtp:latest}
-      RUNNER_IMAGE_ROCMUNSLOTH: ${RUNNER_IMAGE_ROCMUNSLOTH:-local-llm-runner-rocmunsloth:latest}
       RUNNER_IMAGE_CUDA: ${RUNNER_IMAGE_CUDA:-local-llm-runner-cuda:latest}
+      RUNNER_IMAGE_STRATA: ${RUNNER_IMAGE_STRATA:-local-llm-runner-strata:latest}
+      RUNNER_IMAGE_MAYA: ${RUNNER_IMAGE_MAYA:-local-llm-runner-maya:latest}
       LLAMA_SERVER_PORT: ${LLAMA_SERVER_PORT:-8080}
       LOCAL_LLM_DISABLE_THINKING_BY_DEFAULT: "${LOCAL_LLM_DISABLE_THINKING_BY_DEFAULT:-false}"
       LANGFUSE_PUBLIC_KEY: "${LANGFUSE_PUBLIC_KEY:-}"
@@ -63,17 +60,12 @@ services:
       # Without one GitHub allows 60 requests an hour per IP and the Status page
       # runs out mid-check; with one, 5000.
       GITHUB_TOKEN: "${GITHUB_TOKEN:-}"
-      # Coding agents surfaced on the UI's Coding tab
+      # Coding agents surfaced on the UI's Code workspace
       AGENTS_REPO_DIR: "${AGENTS_REPO_DIR:-/home/cass/git}"
-      AGENT_PI_PORT: "${AGENT_PI_PORT:-3006}"
       AGENT_OPENCODE_PORT: "${AGENT_OPENCODE_PORT:-3002}"
-      AGENT_OPENCODE2_PORT: "${AGENT_OPENCODE2_PORT:-3009}"
-      # Where the UI links to. Cloudflare proxies only a fixed set of ports, so a
-      # host:port link hangs over the tunnel -- pi defaults to the /pi/ path, and
-      # opencode needs its own hostname (its SPA assets are root-absolute).
-      AGENT_PI_URL: "${AGENT_PI_URL:-/pi/}"
-      AGENT_OPENCODE_URL: "${AGENT_OPENCODE_URL:-/opencode/}"
-      AGENT_OPENCODE2_URL: "${AGENT_OPENCODE2_URL:-/opencode2/}"
+      # Leave empty on LAN (links to http://<host>:3002/) or set to the tunnel
+      # hostname (e.g. https://code.hehaw.net/) for remote access.
+      AGENT_OPENCODE_URL: "${AGENT_OPENCODE_URL:-}"
 
   # ── Model Router ─────────────────────────────────────────────────────────────
   # Keyword-based request router on :3200.
@@ -112,6 +104,9 @@ services:
       - ${LOCAL_LLM_CADDYFILE:-./scripts/Caddyfile.local-llm}:/etc/caddy/Caddyfile:ro
       - caddy-data:/data
       - caddy-config:/config
+    environment:
+      # base64("opencode:<OPENCODE_SERVER_PASSWORD>") — set in .env.
+      OPENCODE_BASIC_AUTH: "${OPENCODE_BASIC_AUTH:?set in .env}"
 
   # ── Open WebUI (optional) ────────────────────────────────────────────────────
   # Full chat interface backed by local-llm-mgmt's /v1 proxy.
@@ -142,71 +137,15 @@ services:
       SEARXNG_QUERY_URL: "http://127.0.0.1:3005/search?q=<query>&format=json&language=auto"
       BYPASS_WEB_SEARCH_EMBEDDING_AND_RETRIEVAL: "True"
 
-  # ── Coding agents (optional) ─────────────────────────────────────────────────
-  # Browser-accessible agentic coding over ${AGENTS_REPO_DIR}, backed by the router.
-  #   pi       — TUI wrapped in ttyd, own port :3006
-  #   opencode — TUI wrapped in ttyd, own port :3002
-  # Each binds its own port directly (like Langfuse :3004 / SearXNG :3005) because
-  # OpenCode's SPA assets are root-absolute and cannot be served under a subpath.
-  # Both edit real files in the mounted directory.
-  #
-  # No basic auth: over the tunnel Cloudflare Access already gates the hostname,
-  # and a second prompt is just friction. They bind loopback only (`-i lo`) so
-  # dropping the password does not expose a shell on the LAN -- reach them via
-  # Caddy at /pi/ and /opencode/, not host:port.
-  pi-web:
+  # ── Coding agent: native OpenCode Web ───────────────────────────────────────
+  # Replaces the three ttyd+tmux CLI containers (pi-web, opencode, opencode2).
+  # Serves OpenCode's native SPA on :3002 (LAN direct) and behind Caddy's
+  # `http://code.hehaw.net:3001` site block for the Cloudflare Tunnel.
+  opencode-web:
     build:
       context: ./agents
     image: local-llm-agents:latest
-    container_name: local-llm-pi-web
-    network_mode: host
-    restart: unless-stopped
-    user: "${LOCAL_LLM_UID:-1000}:${LOCAL_LLM_GID:-1000}"
-    working_dir: /work
-    volumes:
-      - ${AGENTS_REPO_DIR:-/home/cass/git}:/work
-      # Bind-mounted so sessions, memory and models.json survive image rebuilds
-      # and stay editable on the host. Seeded by scripts/agents-init.sh.
-      - ${AGENTS_CONFIG_DIR:-${HOME}/.config/local_llm/agents}/pi:/home/agent/.pi
-    environment:
-      TERM: xterm-256color
-    # Terminal theme matches the mgmt UI palette (app.css --bg / --text); ttyd's
-    # default is too washed out to read against pi's TUI colours.
-    command:
-      - ttyd
-      - -W
-      - -p
-      - "3006"
-      - -i
-      - lo
-      - -b
-      - /pi
-      - -t
-      - 'theme={"background":"#09090b","foreground":"#fafafa","cursor":"#fafafa","cursorAccent":"#09090b","selectionBackground":"#3f3f46","black":"#18181b","brightBlack":"#52525b"}'
-      - -t
-      - fontSize=14
-      # Custom index.html: touch-drag scrolling + no IME composition on phones.
-      - -I
-      - /opt/ttyd/index.html
-      # tmux keeps pi alive across disconnects: ttyd kills its child process the
-      # moment the websocket closes (tab closed, laptop asleep, wifi drop), which
-      # otherwise loses the running session. `new -A` attaches if it exists.
-      - tmux
-      - new
-      - -A
-      - -s
-      - pi
-      - pi
-      - --provider
-      - local-llm-router
-      - --model
-      - router
-
-  opencode:
-    build:
-      context: ./agents
-    image: local-llm-agents:latest
-    container_name: local-llm-opencode
+    container_name: local-llm-opencode-web
     network_mode: host
     restart: unless-stopped
     user: "${LOCAL_LLM_UID:-1000}:${LOCAL_LLM_GID:-1000}"
@@ -216,75 +155,15 @@ services:
       - ${AGENTS_CONFIG_DIR:-${HOME}/.config/local_llm/agents}/opencode:/home/agent/.config/opencode
       - ${AGENTS_CONFIG_DIR:-${HOME}/.config/local_llm/agents}/opencode-data:/home/agent/.local/share/opencode
     environment:
-      TERM: xterm-256color
-    # The TUI under ttyd, same shape as pi: a /opencode base path works through
-    # the cloudflared tunnel, whereas `opencode web` is a root-absolute SPA that
-    # would need its own hostname. tmux survives websocket disconnects.
+      # Fixed loopback-only password injected by Caddy; set in .env.
+      OPENCODE_SERVER_PASSWORD: "${OPENCODE_SERVER_PASSWORD:?set in .env}"
     command:
-      - ttyd
-      - -W
-      - -p
+      - opencode
+      - serve
+      - --hostname
+      - "127.0.0.1"
+      - --port
       - "3002"
-      - -i
-      - lo
-      - -b
-      - /opencode
-      - -t
-      - 'theme={"background":"#09090b","foreground":"#fafafa","cursor":"#fafafa","cursorAccent":"#09090b","selectionBackground":"#3f3f46","black":"#18181b","brightBlack":"#52525b"}'
-      - -t
-      - fontSize=14
-      # Custom index.html: touch-drag scrolling + no IME composition on phones.
-      - -I
-      - /opt/ttyd/index.html
-      - tmux
-      - new
-      - -A
-      - -s
-      - opencode
-      - opencode
-
-  # OpenCode 2 beta on :3009, alongside v1 rather than replacing it. v2 reuses
-  # v1's XDG paths, so it is isolated by mounting different host dirs at the same
-  # container paths -- sessions and credentials never mix. `--standalone` keeps
-  # the private-server shape of v1: v2 otherwise talks to a background service
-  # that would outlive the tmux session ttyd is holding open.
-  opencode2:
-    build:
-      context: ./agents
-    image: local-llm-agents:latest
-    container_name: local-llm-opencode2
-    network_mode: host
-    restart: unless-stopped
-    user: "${LOCAL_LLM_UID:-1000}:${LOCAL_LLM_GID:-1000}"
-    working_dir: /home/agent/git
-    volumes:
-      - ${AGENTS_REPO_DIR:-/home/cass/git}:/home/agent/git
-      - ${AGENTS_CONFIG_DIR:-${HOME}/.config/local_llm/agents}/opencode2:/home/agent/.config/opencode
-      - ${AGENTS_CONFIG_DIR:-${HOME}/.config/local_llm/agents}/opencode2-data:/home/agent/.local/share/opencode
-    environment:
-      TERM: xterm-256color
-    command:
-      - ttyd
-      - -W
-      - -p
-      - "3009"
-      - -i
-      - lo
-      - -b
-      - /opencode2
-      - -t
-      - 'theme={"background":"#09090b","foreground":"#fafafa","cursor":"#fafafa","cursorAccent":"#09090b","selectionBackground":"#3f3f46","black":"#18181b","brightBlack":"#52525b"}'
-      - -t
-      - fontSize=14
-      - -I
-      - /opt/ttyd/index.html
-      - tmux
-      - new
-      - -A
-      - -s
-      - opencode2
-      - opencode2
-      - --standalone
 
   # ── Langfuse observability ───────────────────────────────────────────────────
   # LLM request tracing — UI at http://ubt26:3004

@@ -1,15 +1,17 @@
 :root {
 	--bg: #09090b;
-	--bg-card: #18181b;
+	--bg-card: #141418;
+	--bg-elevated: #1c1c22;
 	--text: #fafafa;
 	--text-muted: #a1a1aa;
 	--accent: #6366f1;
 	--accent33: #6366f133;
-	--green: #4caf50;
-	--green11: #4caf5011;
-	--red: #f44336;
-	--yellow: #ff9800;
+	--green: #22c55e;
+	--green11: #22c55e1c;
+	--red: #ef4444;
+	--yellow: #f59e0b;
 	--border: #27272a;
+	color-scheme: dark;
 }
 
 * {
@@ -22,4 +24,14 @@ body {
 		-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
 	background: var(--bg);
 	color: var(--text);
+	-webkit-font-smoothing: antialiased;
+}
+
+:focus-visible {
+	outline: 2px solid var(--accent);
+	outline-offset: 2px;
+}
+
+code, pre {
+	font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 }

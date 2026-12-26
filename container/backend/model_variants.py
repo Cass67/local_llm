@@ -1,31 +1,22 @@
-"""Helpers for ROCm/Vulkan/CUDA accepted-model variants."""
+"""Helpers for ROCm/CUDA/Strata/Maya accepted-model variants."""
 
 from copy import deepcopy
 from typing import Any, Literal, get_args
 
 Backend = Literal[
     "rocm",
-    "rocmmain",
-    "rocmmainmtp",
-    "rocmunsloth",
-    "rocmunslothsrc",
-    "vulkan",
     "cuda",
-    "sglang",
+    "strata",
+    "maya",
 ]
-# Derived from Backend, longest first so "-rocmmainmtp" is stripped before "-rocmmain"
-# and "-rocmunsloth" before "-rocm". Hand-listing these went stale as backends were added, which
-# made copy-from-a-variant accumulate suffixes (foo-rocmunsloth -> foo-rocmunsloth-rocm).
-_BACKEND_SUFFIXES = tuple(sorted((f"-{b}" for b in get_args(Backend)), key=len, reverse=True))
+_BACKEND_SUFFIXES = tuple(
+    sorted((f"-{b}" for b in get_args(Backend)), key=len, reverse=True)
+)
 _BACKEND_LABELS = {
     "rocm": "ROCm",
-    "rocmmain": "ROCmMain",
-    "rocmmainmtp": "ROCmMainMTP",
-    "rocmunsloth": "ROCmUnsloth",
-    "rocmunslothsrc": "ROCmUnslothSrc",
-    "vulkan": "Vulkan",
     "cuda": "CUDA",
-    "sglang": "SGLang",
+    "strata": "Strata",
+    "maya": "Maya",
 }
 
 
@@ -46,7 +37,10 @@ def _backend_label(backend: Backend) -> str:
 
 def _source_id(metadata: dict[str, Any]) -> str:
     return str(
-        metadata.get("family") or metadata.get("alias") or metadata.get("model_name") or "model"
+        metadata.get("family")
+        or metadata.get("alias")
+        or metadata.get("model_name")
+        or "model"
     )
 
 
@@ -73,14 +67,6 @@ def migrate_backend_variant(metadata: dict[str, Any]) -> dict[str, Any]:
     config_value = metadata.get("config")
     cfg: dict[str, Any] = config_value if isinstance(config_value, dict) else {}
     backend = str(metadata.get("backend") or cfg.get("backend") or "rocm")
-    if backend not in (
-        "rocm",
-        "rocmmain",
-        "rocmmainmtp",
-        "rocmunsloth",
-        "rocmunslothsrc",
-        "vulkan",
-        "cuda",
-    ):
+    if backend not in ("rocm", "cuda", "strata", "maya"):
         backend = "rocm"
     return copy_backend_variant(metadata, backend)  # type: ignore[arg-type]

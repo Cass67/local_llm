@@ -32,7 +32,9 @@ def _gpu(pci_id, vendor, rocm=None, cuda=None, vk=None):
 @pytest.fixture
 def temp_state(tmp_path, monkeypatch):
     monkeypatch.setattr("backend.clusters.config.RUNS_DIR", tmp_path)
-    monkeypatch.setattr("backend.clusters._allocate_port", lambda existing: 8080 + len(existing))
+    monkeypatch.setattr(
+        "backend.clusters._allocate_port", lambda existing: 8080 + len(existing)
+    )
     return tmp_path
 
 
@@ -59,7 +61,7 @@ def test_create_and_get_cluster(temp_state):
 def test_list_clusters(temp_state):
     _ = temp_state
     create_cluster("A", ["0000:03:00.0"], "rocm", INVENTORY)
-    create_cluster("B", ["0000:04:00.0"], "vulkan", INVENTORY)
+    create_cluster("B", ["0000:04:00.0"], "maya", INVENTORY)
     clusters = list_clusters()
     assert len(clusters) == 2
     names = {c.name for c in clusters}
@@ -85,11 +87,10 @@ def test_cuda_rejects_amd_gpu(temp_state):
         create_cluster("bad", ["0000:03:00.0"], "cuda", INVENTORY)
 
 
-def test_vulkan_allows_mixed_vendors(temp_state):
+def test_maya_rejects_nvidia_gpu(temp_state):
     _ = temp_state
-    c = create_cluster("mixed", ["0000:03:00.0", "0000:05:00.0"], "vulkan", INVENTORY)
-    assert c.backend == "vulkan"
-    assert len(c.gpu_pci_ids) == 2
+    with pytest.raises(ValueError, match="vendor"):
+        create_cluster("bad", ["0000:05:00.0"], "maya", INVENTORY)
 
 
 def test_invalid_backend_rejected(temp_state):
@@ -105,11 +106,11 @@ def test_visible_devices_rocm(temp_state):
     assert result == "0,1"
 
 
-def test_visible_devices_vulkan_mixed(temp_state):
+def test_visible_devices_maya(temp_state):
     _ = temp_state
-    c = create_cluster("mixed", ["0000:03:00.0", "0000:05:00.0"], "vulkan", INVENTORY)
+    c = create_cluster("dual amd", ["0000:03:00.0", "0000:04:00.0"], "maya", INVENTORY)
     result = visible_devices_for(c, INVENTORY)
-    assert result == "0,2"
+    assert result == "0,1"
 
 
 def test_visible_devices_cuda(temp_state):
@@ -149,7 +150,10 @@ def test_stale_cluster_pci_ids_raise(temp_state):
     """
     _ = temp_state
     c = create_cluster("stale", ["0000:03:00.0", "0000:04:00.0"], "rocm", INVENTORY)
-    renumbered = [_gpu("0000:08:00.0", "amd", rocm=0), _gpu("0000:09:00.0", "amd", rocm=1)]
+    renumbered = [
+        _gpu("0000:08:00.0", "amd", rocm=0),
+        _gpu("0000:09:00.0", "amd", rocm=1),
+    ]
 
     assert visible_devices_for(c, renumbered) == ""
 
@@ -157,11 +161,8 @@ def test_stale_cluster_pci_ids_raise(temp_state):
         _assert_cluster_gpus_present(c, renumbered)
 
 
-def test_vulkan_without_vulkan_index_does_not_raise(temp_state):
-    """Empty index list is legitimate when the cards are present but have no vk index."""
+def test_strata_cluster_creation(temp_state):
     _ = temp_state
-    inventory = [_gpu("0000:03:00.0", "amd", rocm=0), _gpu("0000:04:00.0", "amd", rocm=1)]
-    c = create_cluster("vk", ["0000:03:00.0", "0000:04:00.0"], "vulkan", inventory)
-
-    assert visible_devices_for(c, inventory) == ""
-    _assert_cluster_gpus_present(c, inventory)
+    c = create_cluster("st", ["0000:03:00.0", "0000:04:00.0"], "strata", INVENTORY)
+    assert c.backend == "strata"
+    assert visible_devices_for(c, INVENTORY) == "0,1"

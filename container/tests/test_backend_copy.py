@@ -16,9 +16,9 @@ def temp_state(tmp_path, monkeypatch):
                 "family": "qwen",
                 "alias": "qwen",
                 "model_name": "Qwen",
-                "backend": "vulkan",
+                "backend": "cuda",
                 "model_path": "/models/qwen.gguf",
-                "config": {"backend": "vulkan", "tensor_split": "1,1"},
+                "config": {"backend": "cuda", "tensor_split": "1,1"},
             }
         )
     )
@@ -33,7 +33,11 @@ def temp_state(tmp_path, monkeypatch):
                 "families": {
                     "qwen": {
                         "profiles": {
-                            "balanced": {"mtp_enabled": True, "ngl": 999, "backend": "rocmmainmtp"}
+                            "balanced": {
+                                "mtp_enabled": True,
+                                "ngl": 999,
+                                "backend": "rocm",
+                            }
                         }
                     }
                 }
@@ -51,7 +55,9 @@ async def test_copy_backend_creates_opposite_backend_metadata(temp_state):
 
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as client:
-        response = await client.post("/api/models/qwen/copy-backend", json={"backend": "rocm"})
+        response = await client.post(
+            "/api/models/qwen/copy-backend", json={"backend": "rocm"}
+        )
 
     assert response.status_code == 200
     assert response.json()["family"] == "qwen-rocm"
@@ -67,7 +73,9 @@ async def test_copy_backend_creates_cuda_metadata(temp_state):
 
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as client:
-        response = await client.post("/api/models/qwen/copy-backend", json={"backend": "cuda"})
+        response = await client.post(
+            "/api/models/qwen/copy-backend", json={"backend": "cuda"}
+        )
 
     assert response.status_code == 200
     assert response.json()["family"] == "qwen-cuda"
@@ -83,7 +91,9 @@ async def test_copy_backend_clones_the_profiles_and_drops_the_image_pin(temp_sta
 
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as client:
-        response = await client.post("/api/models/qwen/copy-backend", json={"backend": "rocm"})
+        response = await client.post(
+            "/api/models/qwen/copy-backend", json={"backend": "rocm"}
+        )
 
     assert response.json()["profiles"] == 1
     families = json.loads((temp_state / "profiles.json").read_text())["families"]
@@ -91,7 +101,7 @@ async def test_copy_backend_clones_the_profiles_and_drops_the_image_pin(temp_sta
     assert copied["mtp_enabled"] is True
     # the source pinned this profile to another runner image; the copy must not inherit it
     assert "backend" not in copied
-    assert families["qwen"]["profiles"]["balanced"]["backend"] == "rocmmainmtp"
+    assert families["qwen"]["profiles"]["balanced"]["backend"] == "rocm"
 
 
 @pytest.mark.asyncio
@@ -103,9 +113,9 @@ async def test_migrate_backend_names_writes_explicit_suffix(temp_state):
         response = await client.post("/api/models/migrate-backend-names")
 
     assert response.status_code == 200
-    assert response.json()["migrated"] == ["qwen-vulkan"]
+    assert response.json()["migrated"] == ["qwen-cuda"]
     assert not (temp_state / "accepted" / "qwen.json").exists()
-    assert (temp_state / "accepted" / "qwen-vulkan.json").exists()
+    assert (temp_state / "accepted" / "qwen-cuda.json").exists()
 
 
 @pytest.mark.asyncio
@@ -121,5 +131,5 @@ async def test_migrate_backend_names_updates_current_selection(temp_state):
 
     assert response.status_code == 200
     selection = json.loads((temp_state / "current-selection.json").read_text())
-    assert selection["model"] == "qwen-vulkan"
-    assert selection["family"] == "qwen-vulkan"
+    assert selection["model"] == "qwen-cuda"
+    assert selection["family"] == "qwen-cuda"

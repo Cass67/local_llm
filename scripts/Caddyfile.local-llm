@@ -104,52 +104,9 @@
 		reverse_proxy 127.0.0.1:3100
 	}
 
-	# pi coding agent. ttyd serves its own /pi base path (-b /pi), so no rewrite.
-	# Routed here so pi works through the cloudflared tunnel: Cloudflare only
-	# proxies a fixed set of ports, so a host:3006 link hangs from outside.
-	handle /pi {
-		redir * /pi/ permanent
-	}
-
-	handle /pi/* {
-		reverse_proxy 127.0.0.1:3006
-	}
-
-	# opencode TUI, served by ttyd under its own /opencode base path.
-	handle /opencode {
-		redir * /opencode/ permanent
-	}
-
-	handle /opencode/* {
-		reverse_proxy 127.0.0.1:3002
-	}
-
-	# OpenCode 2 beta, same ttyd shape under its own /opencode2 base path. Distinct
-	# first path segment from /opencode, so the matchers above never catch it.
-	handle /opencode2 {
-		redir * /opencode2/ permanent
-	}
-
-	handle /opencode2/* {
-		reverse_proxy 127.0.0.1:3009
-	}
-
-	# Open WebUI Socket.IO uses /ws/socket.io; route it before generic OpenCode /ws.
+	# Open WebUI Socket.IO
 	handle /ws/socket.io* {
 		reverse_proxy 127.0.0.1:3101
-	}
-
-	# OpenCode WebSocket upgrades bypass injection and go directly upstream.
-	handle /ws/* {
-		reverse_proxy 127.0.0.1:3002
-	}
-
-	handle /socket.io/* {
-		reverse_proxy 127.0.0.1:3002
-	}
-
-	handle /pty/*/connect {
-		reverse_proxy 127.0.0.1:3002
 	}
 
 	# Langfuse is built with NEXT_PUBLIC_BASE_PATH=/traces, so keep prefix intact.
@@ -174,5 +131,14 @@
 	# Fallback: Open WebUI client-side routes expect root-level routing.
 	handle {
 		reverse_proxy 127.0.0.1:3101
+	}
+}
+
+# Native OpenCode web SPA uses root-absolute asset paths, so it gets its own
+# hostname behind Caddy (point code.hehaw.net -> http://localhost:3001 in
+# Cloudflare Tunnel, or open http://<host>:3002/ directly on LAN).
+http://{$OPENCODE_WEB_HOST:code.hehaw.net}:3001 {
+	reverse_proxy 127.0.0.1:3002 {
+		header_up Authorization "Basic {$OPENCODE_BASIC_AUTH}"
 	}
 }

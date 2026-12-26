@@ -2,18 +2,18 @@
 # Build (and optionally run) a local-llm-runner backend image.
 #
 # Usage:
-#   ./build.sh <vulkan|rocm|cuda>            # build only
-#   ./build.sh <vulkan|rocm|cuda> --run      # build then run with --help
-#   ./build.sh <vulkan|rocm|cuda> --no-cache # force fresh llama.cpp clone
+#   ./build.sh <rocm|cuda>            # build only
+#   ./build.sh <rocm|cuda> --run      # build then run with --help
+#   ./build.sh <rocm|cuda> --no-cache # force fresh llama.cpp clone
 
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 BACKEND="${1:-}"
 case "$BACKEND" in
-  vulkan | rocm | cuda | rocmmain | rocmmainmtp | rocmunsloth | rocmunslothsrc) ;;
+  rocm | cuda) ;;
   *)
-    echo "Usage: $0 <vulkan|rocm|cuda|rocmmain|rocmmainmtp|rocmunsloth|rocmunslothsrc> [--run] [--no-cache]"
+    echo "Usage: $0 <rocm|cuda> [--run] [--no-cache]"
     exit 1
     ;;
 esac
