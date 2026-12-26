@@ -32,15 +32,15 @@ ARG MAYA_REPO=https://github.com/mw00/project-maya.git
 # 0033 (Strata PR #5877): opt-in MAYA_DS4_LEARN_STARTS=1 learned starts for coding-agent prefixes.
 # 0033b, 0034, 0035 dropped at v1.2.39: upstreamed (Wave 1/2a/2b NemoChonk + PR #2120).
 # 0036: per-layer routed expert width (hp.n_ff_exp[il]) in maya-nemochonk for dead-neuron width-pruned Flash GGUFs (rebased on v1.2.39).
-# 0037: opt-in MAYA_NC_TP_CPU=1 (TP across discrete GPUs + whole VRAM experts + CPU-RAM overflow via mxfp4_moe_cpu_batch, rebased on v1.2.42).
-# 0038: opt-in MAYA_NC_RAM_SKIP_W (lossy decode CPU-lane tail-skip, DS4 parity) + tp_cpu_ expert-hit profiling (rebased on v1.2.42).
-# 0039: unlock MAYA_NC_BATCH_MAX=4096, 4-GPU zero-copy prefill staging (3x8), profile save, pause-spin (rebased on v1.2.42).
-# 0040: CPU-lane next-band MXFP4 prefetch (rebased on v1.2.39).
+# 0037: opt-in MAYA_NC_TP_CPU=1 (TP across discrete GPUs + whole VRAM experts + CPU-RAM overflow via mxfp4_moe_cpu_batch, rebased on v1.2.43).
+# 0038: opt-in MAYA_NC_RAM_SKIP_W (lossy decode CPU-lane tail-skip, DS4 parity) + tp_cpu_ expert-hit profiling (rebased on v1.2.43).
+# 0039: unlock MAYA_NC_BATCH_MAX=4096, 4-GPU zero-copy prefill staging (3x8), profile save, pause-spin (rebased on v1.2.43).
+# 0040 (PR #2169 CPU-lane prefetch) dropped at v1.2.43: upstreamed as f52dc2e4 (+ 235a8593).
 # 0041 (PR #2184) dropped at v1.2.41: upstreamed in v1.2.40 as 480fc4b0.
-# 0042: opt-in HY4_TP_PSTREAM_PIPE=<N> 2-bank async DMA/compute ping-pong overlap in experts_streamed (rebased on v1.2.41).
+# 0042: opt-in HY4_TP_PSTREAM_PIPE=<N> 2-bank async DMA/compute ping-pong overlap in experts_streamed (rebased on v1.2.43).
 # 0043 (TP DFly2), 0044 (PR #2186 DFly2.1), 0045 (PR #2189 cherry-picks) dropped at v1.2.41: upstreamed in v1.2.40/v1.2.41.
 # 0046 (PR #2227) dropped at v1.2.42: upstreamed as 5c060172 (+ ceb3ab77).
-ARG MAYA_REF=88ece2c496c36576945dcedd6d1932503efe0dab
+ARG MAYA_REF=a47693dba72018486d0ead05cc4243b8ca73ea85
 ARG ROCM_TARBALL=https://nightly.repo.amd.com/rocm/core/tarball/therock-dist-linux-gfx110X-all-10.4.0a20261217.tar.gz
 # the ggml maya.py's setup pins (third_party/llama.cpp)
 ARG LLAMA_CPP_COMMIT=3cf03257f219afbe7334045ff7c6a06ac68c627d
