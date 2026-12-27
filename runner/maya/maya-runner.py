@@ -152,6 +152,59 @@ if shared:
     Path("/opt/maya/maya-runner.shared-settings.json").write_text(
         json.dumps(shared, indent=1)
     )
+
+
+def maya_ref() -> str:
+    """Return the baked Maya engine commit SHA (or VERSION fallback), without shelling out."""
+    head = SRC / ".git/HEAD"
+    try:
+        raw = head.read_text().strip()
+        if raw.startswith("ref:"):
+            ref_file = SRC / ".git" / raw.split(":", 1)[1].strip()
+            if ref_file.is_file():
+                return ref_file.read_text().strip()
+        if raw:
+            return raw
+    except OSError:
+        pass
+    try:
+        return (SRC / "VERSION").read_text().strip()
+    except OSError:
+        return ""
+
+
+def clear_stale_slots(pack: Path) -> None:
+    """Drop persisted slot-* files when the baked Maya engine commit changes."""
+    ref = maya_ref()
+    if not ref or not pack.is_dir():
+        return
+    stamp = pack / ".maya-slots-version"
+    slots_dir = pack / "slots"
+    try:
+        prev = stamp.read_text().strip() if stamp.is_file() else ""
+        if prev == ref:
+            return
+        removed = 0
+        if slots_dir.is_dir():
+            for entry in slots_dir.iterdir():
+                if entry.name.startswith("slot-") and entry.is_file():
+                    entry.unlink()
+                    removed += 1
+        stamp.write_text(f"{ref}\n")
+        print(
+            f"maya-runner: Maya ref changed ({prev[:12] or 'none'} -> {ref[:12]}), "
+            f"cleared {removed} stale slot files in {slots_dir}",
+            flush=True,
+        )
+    except OSError as exc:
+        print(
+            f"maya-runner: warning: could not check/clear stale slots in {slots_dir}: {exc}",
+            file=sys.stderr,
+            flush=True,
+        )
+
+
+clear_stale_slots(pack_dir)
 conf = Path("/opt/maya/maya-runner.json")
 conf.write_text(json.dumps(cfg, indent=1))
 print("maya-runner:", json.dumps(cfg), flush=True)
