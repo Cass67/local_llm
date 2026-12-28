@@ -27,7 +27,7 @@ ARG MAYA_REPO=https://github.com/mw00/project-maya.git
 # 0028 (PR #2014) dropped at v1.2.41: upstreamed as 3cb511ab.
 # 0029 (PR #1975): opt-in HIP TP-4 P2P AR (MAYA_DS4_AR_P2P_HIP), BF16 AR wire (DS4_AR_BF16_PREFILL/DECODE), HIP Q8_0 reg GEMV (MAYA_IQ_MV_REG_HIP) (rebased on v1.2.41).
 # 0030 (PR #1932): opt-in DS4_ENGRAM_INTERLEAVE=1 for 2-socket NUMA-balanced locked Engram.
-# 0031 (PR #1962): opt-in DS4_PREFILL_CPU_MAX for overlapped CPU lane on cold prefill experts.
+# 0031 (PR #1962): opt-in DS4_PREFILL_CPU_MAX for overlapped CPU lane on cold prefill experts (rebased on v1.2.45).
 # 0032 (Strata ds4_attn_split.cuh): opt-in MAYA_DS4_ATTN_SPLIT=1 portable Split-KV sparse decode attention (CUDA + HIP Wave32).
 # 0033 (Strata PR #5877): opt-in MAYA_DS4_LEARN_STARTS=1 learned starts for coding-agent prefixes.
 # 0033b, 0034, 0035 dropped at v1.2.39: upstreamed (Wave 1/2a/2b NemoChonk + PR #2120).
@@ -37,10 +37,13 @@ ARG MAYA_REPO=https://github.com/mw00/project-maya.git
 # 0039: unlock MAYA_NC_BATCH_MAX=4096, 4-GPU zero-copy prefill staging (3x8), profile save, pause-spin (rebased on v1.2.43).
 # 0040 (PR #2169 CPU-lane prefetch) dropped at v1.2.43: upstreamed as f52dc2e4 (+ 235a8593).
 # 0041 (PR #2184) dropped at v1.2.41: upstreamed in v1.2.40 as 480fc4b0.
-# 0042: opt-in HY4_TP_PSTREAM_PIPE=<N> 2-bank async DMA/compute ping-pong overlap in experts_streamed (rebased on v1.2.43).
-# 0043 (TP DFly2), 0044 (PR #2186 DFly2.1), 0045 (PR #2189 cherry-picks) dropped at v1.2.41: upstreamed in v1.2.40/v1.2.41.
+# 0042 (PR #2285): opt-in HY4_TP_PSTREAM_PIPE=<N> 2-bank async DMA/compute ping-pong overlap in experts_streamed (rebased on v1.2.45 #2302 ps_async_state()).
+# 0044 (PR #2348): opt-in HY4_RAM_SKIP_W=<float> (+ FROM/TO) lossy decode CPU-lane tail-skip in hy4_model.cu.
+# (0043 HY4_LANE_PF=1 dropped after A/B showed slight Xeon slowdown vs hardware stream prefetcher.)
+# 0045 (PR #2189 cherry-picks), 0043-old (TP DFly2), 0044-old (PR #2186 DFly2.1) dropped at v1.2.41: upstreamed in v1.2.40/v1.2.41.
 # 0046 (PR #2227) dropped at v1.2.42: upstreamed as 5c060172 (+ ceb3ab77).
-ARG MAYA_REF=a47693dba72018486d0ead05cc4243b8ca73ea85
+# PR #2284 (TP prompt-route chunk guard off-by-one) merged upstream in v1.2.44.
+ARG MAYA_REF=db0d0a23bd89298e04249e95fef00c9a44aa09bc
 ARG ROCM_TARBALL=https://nightly.repo.amd.com/rocm/core/tarball/therock-dist-linux-gfx110X-all-10.4.0a20261217.tar.gz
 # the ggml maya.py's setup pins (third_party/llama.cpp)
 ARG LLAMA_CPP_COMMIT=3cf03257f219afbe7334045ff7c6a06ac68c627d

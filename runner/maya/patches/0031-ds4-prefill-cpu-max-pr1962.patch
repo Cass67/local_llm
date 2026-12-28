@@ -1,8 +1,8 @@
 diff --git a/src/ds4/ds4_model.cu b/src/ds4/ds4_model.cu
-index e39fdf8b..9ef4478a 100644
+index 5998091b..a85f9d86 100644
 --- a/src/ds4/ds4_model.cu
 +++ b/src/ds4/ds4_model.cu
-@@ -1604,6 +1604,14 @@ __global__ void hp_add_f16_kernel(float* __restrict__ acc, const uint16_t* __res
+@@ -1656,6 +1656,14 @@ __global__ void hp_add_f16_kernel(float* __restrict__ acc, const uint16_t* __res
      const size_t i = (size_t) blockIdx.x * blockDim.x + threadIdx.x;
      if (i < n) acc[i] += __half2float(__ushort_as_half(src[i]));
  }
@@ -17,7 +17,7 @@ index e39fdf8b..9ef4478a 100644
  }  // namespace
  
  struct Model::Impl {
-@@ -2635,6 +2643,561 @@ struct Model::Impl {
+@@ -2770,6 +2778,561 @@ struct Model::Impl {
      // and combining indices belong to that stage, even when all stages use the same helper.
      std::vector<HelperPrompt> hp_by_dev;
      std::mutex hp_submit_mu;
@@ -579,15 +579,15 @@ index e39fdf8b..9ef4478a 100644
      bool hp_active() const {
          return hp_want && helper_id >= 0 && helper_n > 0 && pk.gguf && !rh_lead &&
                 (devs.size() == 1 || (adaptive_helper() && !devs.empty())) &&
-@@ -3594,6 +4157,7 @@ struct Model::Impl {
+@@ -3746,6 +4309,7 @@ struct Model::Impl {
          if (hr_th.joinable()) hr_th.join();
          if (hr_busy.load()) helper_keep = true;   // (a copy that did not finish: its stage and the pool stay)
          helper_close();   // (before any memory its stream reads or writes goes: the requests, its flags and answers)
 +        cp_close();
+         rh_unmap(rh_serve);
          if (hr_st != nullptr && !helper_keep) {   // (after the helper's stream: its last 'tables' job's hr_tab_ev)
              int cur = 0;
-             cudaGetDevice(&cur);
-@@ -10114,7 +10678,7 @@ struct Model::Impl {
+@@ -10372,7 +10936,7 @@ struct Model::Impl {
          // of 921 likely ones unpicked, 7 GB of 84 read for nothing; Radeon 8065S, 128 and 512 tokens - 44 of 945 and
          // 21 of 1568, the early reads 9-12% faster there)
          static const double waste = std::getenv("DS4_SPEC_WASTE") ? std::atof(std::getenv("DS4_SPEC_WASTE")) : 0.2;
@@ -596,7 +596,7 @@ index e39fdf8b..9ef4478a 100644
          for (int e : l.host_list) {
              if (!early) break;
              const double p = sum > 0 ? pr[e] / sum : 0.0;
-@@ -10146,9 +10710,13 @@ struct Model::Impl {
+@@ -10404,9 +10968,13 @@ struct Model::Impl {
              const int v = fit(c, i).v;
              if (b[(size_t) v + 1] == b[(size_t) v]) ++c.it_spec_unused;
          }
@@ -611,7 +611,7 @@ index e39fdf8b..9ef4478a 100644
          }
      }
      // the next (chunk, layer) of the device after (k, il) in the run's order that streams experts (false: none) - a
-@@ -10446,25 +11014,40 @@ struct Model::Impl {
+@@ -10706,25 +11274,40 @@ struct Model::Impl {
                  continue;
              }
              const int n = (int) (i1 - i0);
@@ -670,7 +670,7 @@ index e39fdf8b..9ef4478a 100644
              }
              for (size_t i = i0; i < i1; ++i) CK(cudaEventRecord(c.ring_free[i % R], s));
              kick(s);
-@@ -27731,6 +28314,9 @@ struct Model::Impl {
+@@ -28391,6 +28974,9 @@ struct Model::Impl {
          std::vector<char> rh_vt;
          unsigned rh_sq = 0;
          bool hp_ran = false;
@@ -680,7 +680,7 @@ index e39fdf8b..9ef4478a 100644
          if (do_am_ov) {
              // Overlap Attention Slabs 2..N-1 AR on c.ar_s with MoE front [0, am_t_ready) hc_mix + hc_split +
              // router + route + shared expert on s! c.ar_own_free[1] guarantees Slabs 0..1 ArHcFused completed.
-@@ -27926,6 +28512,22 @@ struct Model::Impl {
+@@ -28586,6 +29172,22 @@ struct Model::Impl {
          if (!hc_mix_chunk(d, c, c.h, l.hcf_fn, T, c.mix, err, nullptr, l.hcf_fn16)) return false;
          hc_split(c.mix, l.hcf_scale, l.hcf_base, H, g.sinkhorn, g.hc_eps, T, c.f_pre, c.f_post, c.f_comb, s);
          if (!fuse_moe_pre) hc_pre_norm(c.h, c.a_pre, l.ffn_norm, D, H, T, g.eps, c.x, s, c.x16);
@@ -703,7 +703,7 @@ index e39fdf8b..9ef4478a 100644
          if (side) {
              if (!hp_ensure(*stage, d, c.C, err)) return false;
              CK(cudaEventRecord(d.ol_go, s));
-@@ -28004,6 +28606,16 @@ struct Model::Impl {
+@@ -28664,6 +29266,16 @@ struct Model::Impl {
                    c.ridx + (size_t) r0 * kPicks, c.rw + (size_t) r0 * kPicks, s, l.gate_bias_vl, vl ? &vb : nullptr);
          }
          if (hpp && !side && !hp_ensure(*stage, d, c.C, err)) return false;
@@ -720,7 +720,7 @@ index e39fdf8b..9ef4478a 100644
          if (l.n_exp <= 512) {
              VsPack512 vp{};
              std::memcpy(vp.v, l.vs_pin, (size_t) l.n_exp * 4);
-@@ -28145,11 +28757,50 @@ struct Model::Impl {
+@@ -28805,11 +29417,50 @@ struct Model::Impl {
              }
          }
          if (c.flow) {
@@ -774,7 +774,7 @@ index e39fdf8b..9ef4478a 100644
              static const bool flow_ar_dma = [] {
                  const char* on = ds4_env("DS4_FLOW_AR_DMA");
                  const char* wire = std::getenv("DS4_AR_F16");
-@@ -29983,6 +30634,9 @@ struct Model::Impl {
+@@ -30640,6 +31291,9 @@ struct Model::Impl {
      bool pick_path(int n) {
          pm.last = -1;
          if (pick_len > 0) return prompt_by_length(n, pick_len);   // (DS4_PROMPT_PICK=length)
