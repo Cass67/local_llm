@@ -19,6 +19,15 @@ before -> after as that change's gain. The figures do not chain into one number.
 
 ## Log
 
+### 2027-01-01 `navi3` (`0a4236b` + `2b3ec66`): fix multi-turn KV prefix-cache thrashing (`98.4%` reuse) + rename `navi3-hy4`/`navi3-ds4` log prefixes
+
+- What: Replaced **263** `maya-hy4`/`maya hy4`/`maya-ds4`/`maya ds4` log and comment strings across 45 files in `src/hy4/` and `src/ds4/` (`0a4236b`). Fixed severe prefix-cache thrashing caused by randomized Go map iteration (`for k, v := range args`) in `RenderHy4` (`hy4.go`) and `RenderDS4` (`ds4.go`) by adding `orderedJSONArgs()`/`marshalOrderedArgs()` and switching `OutputParser.curArgs` (`parser.go`) to `[]kvPair` (`2b3ec66`). Rebuilt `navi3:latest` (`fb3ea8c10663`) and restarted cluster `0663b08f`.
+- Why: Randomized tool-call arg key order diverged rendered prompts at the first multi-arg tool call in 100K+ histories (forcing 45K–70K token re-prefills every turn), and engine logs still printed `maya hy4 serve:`.
+- Effect (`CLUSTER_RESTARTS=0`, `ENGINE_READY after 75s`):
+  - **Live 3-turn multi-arg tool-call KV cache test:** `turn=1` `0/1290` (`0.0%`), `turn=2` **`1290/1311` (`98.4%`)**, `turn=3` **`1311/1332` (`98.4%`)**.
+  - **Logs:** clean `navi3-hy4:` and `navi3 hy4 serve:` prefixes (remaining `maya-hy4` text is only the on-disk pack path `/mnt/models/hy4.1-flash-angelslim/maya-hy4`).
+- Rollback: revert `2b3ec66` / `0a4236b` in `Cass67/navi3`, rebuild via `./docker/build.sh --tag local-llm-runner-maya:latest`, and restart `0663b08f`.
+
 ### 2027-01-01 `hy41-flash-angelslim` (`navi3` `iq_avx2.cpp`): `HY4_PROF=1` + precomputed `Q8_K` `bs16` + NTA prefetches (`cpp-spsc` **+4.5%**, warm `90.61 tok/s` post-prefill decode)
 
 - What: Profiled live `navi3-hy4` with `HY4_PROF=1` (`738` lane calls, `38,177` entries: CPU-lane `0.716 s` = `67.7%` of decode [`gate/up` `0.443 s` / `41.9%`, `down` `0.223 s` / `21.1%`]; GPU attention `0.307 s` = `29.0%`). In `src/kernels/cpu/iq_avx2.cpp`, precomputed `Q8_K` `bs16` (`_mm_hadd_epi16`) once per `(r0..r1)` chunk in `q4k_gu_split<NT>` and added NTA (`__builtin_prefetch(..., 0, 0)`) streaming prefetches for `Q4_K` `gate`/`up` rows & blocks and `Q6_K` `down` blocks. Rebuilt `navi3:latest` (`478d9bcea2a3`, export `2.2 s`) and restarted cluster `0663b08f`.
