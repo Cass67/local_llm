@@ -19,6 +19,15 @@ before -> after as that change's gain. The figures do not chain into one number.
 
 ## Log
 
+### 2027-01-01 `hy41-flash-angelslim` (`navi3` `iq_avx2.cpp`): `HY4_PROF=1` + precomputed `Q8_K` `bs16` + NTA prefetches (`cpp-spsc` **+4.5%**, warm `90.61 tok/s` post-prefill decode)
+
+- What: Profiled live `navi3-hy4` with `HY4_PROF=1` (`738` lane calls, `38,177` entries: CPU-lane `0.716 s` = `67.7%` of decode [`gate/up` `0.443 s` / `41.9%`, `down` `0.223 s` / `21.1%`]; GPU attention `0.307 s` = `29.0%`). In `src/kernels/cpu/iq_avx2.cpp`, precomputed `Q8_K` `bs16` (`_mm_hadd_epi16`) once per `(r0..r1)` chunk in `q4k_gu_split<NT>` and added NTA (`__builtin_prefetch(..., 0, 0)`) streaming prefetches for `Q4_K` `gate`/`up` rows & blocks and `Q6_K` `down` blocks. Rebuilt `navi3:latest` (`478d9bcea2a3`, export `2.2 s`) and restarted cluster `0663b08f`.
+- Why: Target the #1 decode bottleneck (`63%` of total decode time) without evicting hot `Q8_K` activations from L1/L2.
+- Effect (`GGML_DIFF=0`, `CLUSTER_RESTARTS=0`, `ENGINE_READY after 75s`):
+  - **Matched Run 1 (identical `dfly` counts vs prior):** `math-t0` `79.48` (`100283`, `109/143`), `python-lru` `66.10` (`276/338`), `cpp-spsc` **`67.71 tok/s`** (`259/406`, **`+4.5%`** vs `64.82`), `prefill-14k` `1,801.5 tok/s` (`66.82` dec).
+  - **Warm Run 2:** `warmup` `84.03`, `math-t0` **`84.12`** (`100283`), `python-lru` **`76.23`**, `cpp-spsc` **`72.37`**, `prefill-14k` `1,793.8 tok/s` (**`90.61 tok/s`** decode).
+- Rollback: revert `src/kernels/cpu/iq_avx2.cpp` in `Cass67/navi3`, rebuild via `./docker/build.sh --tag local-llm-runner-maya:latest`, and restart `0663b08f`.
+
 ### 2027-01-01 `navi3` (`b1a47ef`): Grafana `navi3` panels, `-6,497` dead HIP lines, live `navi3-ds4` verify, rename models without `maya-` prefix
 
 - What: Added **navi3 Engine** row and 4 panels (`id` `200`–`204`: decode/prefill TPS, draft acceptance %, active requests & loop aborts, status stats) to `monitoring/grafana/dashboards/local-llm.json` and restarted `local-llm-grafana`. Folded **300 dead CUDA/Wave64/non-`gfx1100` preprocessor blocks** (`-6,497` lines) across `exl3.cu`, `ds4_kernels.cu`, `glm_batch.cu`, and `glm_fast.cu` (pushed `Cass67/navi3` `b1a47ef`, rebuilt `9c22954f620d`). Verified `navi3-ds4` live with zero manual `-e` env vars (numeric `--group-add 991`). Backed up `profiles.json` (`profiles.json.bak-20270101-rename-navi3`) and renamed `maya-hy41-flash-angelslim` → **`hy41-flash-angelslim`** and `maya-dsv41-1214-heabsy` → **`dsv41-1214-heabsy`** (plus `runs/accepted/`).
