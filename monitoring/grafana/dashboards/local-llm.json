@@ -1077,6 +1077,173 @@
           "sort": "none"
         }
       }
+    },
+    {
+      "id": 200,
+      "type": "row",
+      "title": "navi3 Engine",
+      "collapsed": false,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 46
+      },
+      "panels": []
+    },
+    {
+      "id": 201,
+      "type": "timeseries",
+      "title": "navi3 Decode & Prefill (tok/s)",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 7,
+        "w": 8,
+        "x": 0,
+        "y": 47
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "expr": "navi3_last_decode_tps",
+          "legendFormat": "decode tok/s",
+          "refId": "A"
+        },
+        {
+          "expr": "navi3_last_prompt_tps",
+          "legendFormat": "prefill tok/s",
+          "refId": "B"
+        }
+      ]
+    },
+    {
+      "id": 202,
+      "type": "timeseries",
+      "title": "navi3 Draft Acceptance (%)",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 7,
+        "w": 8,
+        "x": 8,
+        "y": 47
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "min": 0,
+          "max": 100
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "expr": "100 * navi3_last_draft_accepted / clamp_min(navi3_last_draft_total, 1)",
+          "legendFormat": "draft accept %",
+          "refId": "A"
+        }
+      ]
+    },
+    {
+      "id": 203,
+      "type": "timeseries",
+      "title": "navi3 Active Requests & Loop Aborts",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 7,
+        "w": 8,
+        "x": 16,
+        "y": 47
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "expr": "navi3_active_requests",
+          "legendFormat": "active reqs",
+          "refId": "A"
+        },
+        {
+          "expr": "rate(navi3_requests_total[5m])",
+          "legendFormat": "req/s (5m)",
+          "refId": "B"
+        },
+        {
+          "expr": "navi3_loop_guard_aborts_total",
+          "legendFormat": "loop aborts",
+          "refId": "C"
+        }
+      ]
+    },
+    {
+      "id": 204,
+      "type": "stat",
+      "title": "navi3 Status",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 24,
+        "x": 0,
+        "y": 54
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        }
+      },
+      "targets": [
+        {
+          "expr": "navi3_ready",
+          "legendFormat": "ready",
+          "refId": "A"
+        },
+        {
+          "expr": "navi3_load_seconds",
+          "legendFormat": "load (s)",
+          "refId": "B"
+        },
+        {
+          "expr": "navi3_requests_total",
+          "legendFormat": "requests",
+          "refId": "C"
+        },
+        {
+          "expr": "navi3_generated_tokens_total",
+          "legendFormat": "gen tokens",
+          "refId": "D"
+        }
+      ]
     }
   ]
 }
