@@ -29,3 +29,9 @@ scrape_configs:
     honor_labels: true
     static_configs:
       - targets: ["127.0.0.1:3100"]
+
+  # navi3 exposes Prometheus metrics directly on :8088/metrics.
+  - job_name: navi3-runner
+    metrics_path: /metrics
+    static_configs:
+      - targets: ["127.0.0.1:8088"]

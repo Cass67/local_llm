@@ -323,8 +323,7 @@ def test_build_runner_container_spec_maya_runs_its_runner_with_card_order(tmp_pa
         "/mnt/models:/mnt/models:ro",  # the weights disk (GLM-5.3's pack lives there)
     ]
     assert spec.environment["MAYA_GLM_SLOT_DIR"] == "/mnt/hfcache/maya-slots"
-    assert spec.command[1:] == [
-        "/opt/maya/maya-runner.py",
+    assert spec.command == [
         "--port",
         "8089",
         "--model-name",

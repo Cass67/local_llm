@@ -80,8 +80,10 @@
 			{#if toolsOpen}
 				<div class="dropdown">
 					<a href="/chat/">Open WebUI (Chat)</a>
-					{#if active?.backend === "strata" || active?.backend === "maya"}
-						<a href="/strata">{active.backend === "maya" ? "Maya UI" : "Strata UI"}</a>
+					{#if active?.backend === "maya"}
+						<a href="/navi3">Navi3 Status</a>
+					{:else if active?.backend === "strata"}
+						<a href="/strata">Strata UI</a>
 					{:else if active}
 						<a href="/llama">llama.cpp UI</a>
 					{/if}

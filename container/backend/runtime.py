@@ -413,8 +413,6 @@ def build_maya_args(metadata: dict[str, Any], port: int) -> list[str]:
     sampling = {k: cfg[k] for k in _STRATA_SAMPLING if cfg.get(k) is not None}
     gpus = cfg.get("maya_gpus")
     return [
-        "/opt/maya/venv/bin/python",
-        "/opt/maya/maya-runner.py",
         "--port",
         str(port),
         "--model-name",
