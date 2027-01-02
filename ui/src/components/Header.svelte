@@ -6,6 +6,7 @@
 	let currentRoute = $state(location.hash.replace("#", "") || "/architecture");
 	let clusters = $state<ClusterInfo[]>([]);
 	let opencodeUrl = $state("");
+	let forgeUrl = $state("");
 	let toolsOpen = $state(false);
 	const active = $derived(clusters.find((c) => c.active));
 
@@ -27,6 +28,12 @@
 				opencodeUrl = oc.url
 					? new URL(oc.url, location.href).href
 					: `${location.protocol}//${location.hostname}:${oc.port || 3002}/`;
+			}
+			const fg = (data.agents ?? []).find((a: any) => a.id === "forge");
+			if (fg) {
+				forgeUrl = fg.url
+					? new URL(fg.url, location.href).href
+					: `${location.protocol}//${location.hostname}:${fg.port || 3003}/`;
 			}
 		} catch {
 			opencodeUrl = `${location.protocol}//${location.hostname}:3002/`;
@@ -56,6 +63,9 @@
 		<a href="#/status" class:active={currentRoute === "/status"}>Dashboard</a>
 		{#if opencodeUrl}
 			<a href={opencodeUrl} target="_blank" rel="noreferrer">Code ↗</a>
+		{/if}
+		{#if forgeUrl}
+			<a href={forgeUrl} target="_blank" rel="noreferrer">Forge ↗</a>
 		{/if}
 		<a href="#/models" class:active={currentRoute === "/models" || currentRoute === "/search"}>Models</a>
 		<a href="#/profiles" class:active={currentRoute === "/profiles"}>Profiles</a>

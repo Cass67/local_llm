@@ -66,6 +66,8 @@ services:
       # Leave empty on LAN (links to http://<host>:3002/) or set to the tunnel
       # hostname (e.g. https://code.hehaw.net/) for remote access.
       AGENT_OPENCODE_URL: "${AGENT_OPENCODE_URL:-}"
+      AGENT_FORGE_PORT: "${AGENT_FORGE_PORT:-3003}"
+      AGENT_FORGE_URL: "${AGENT_FORGE_URL:-}"
 
   # ── Model Router ─────────────────────────────────────────────────────────────
   # Keyword-based request router on :3200.
@@ -107,6 +109,8 @@ services:
     environment:
       # base64("opencode:<OPENCODE_SERVER_PASSWORD>") — set in .env.
       OPENCODE_BASIC_AUTH: "${OPENCODE_BASIC_AUTH:?set in .env}"
+      # base64("forge:<FORGE_SERVER_PASSWORD>") — optional; falls back to OPENCODE_BASIC_AUTH so no extra .env entry is required.
+      FORGE_BASIC_AUTH: "${FORGE_BASIC_AUTH:-${OPENCODE_BASIC_AUTH:-}}"
 
   # ── Open WebUI (optional) ────────────────────────────────────────────────────
   # Full chat interface backed by local-llm-mgmt's /v1 proxy.
@@ -154,9 +158,14 @@ services:
       - ${AGENTS_REPO_DIR:-/home/cass/git}:/home/agent/git
       - ${AGENTS_CONFIG_DIR:-${HOME}/.config/local_llm/agents}/opencode:/home/agent/.config/opencode
       - ${AGENTS_CONFIG_DIR:-${HOME}/.config/local_llm/agents}/opencode-data:/home/agent/.local/share/opencode
+      - ${AGENTS_CONFIG_DIR:-${HOME}/.config/local_llm/agents}/ssh:/home/agent/.ssh:ro
+      - ${AGENTS_CONFIG_DIR:-${HOME}/.config/local_llm/agents}/cf:/home/agent/.config/cloudflare
     environment:
       # Fixed loopback-only password injected by Caddy; set in .env.
       OPENCODE_SERVER_PASSWORD: "${OPENCODE_SERVER_PASSWORD:?set in .env}"
+      # Optional scoped token for direct rocky/Cloudflare deploys from OpenCode Web.
+      CLOUDFLARE_API_TOKEN: "${CLOUDFLARE_API_TOKEN:-}"
+      CLOUDFLARE_ACCOUNT_ID: "${CLOUDFLARE_ACCOUNT_ID:-0de1ce5731b7ce81d79e4db1379e7d5f}"
     command:
       - opencode
       - serve
@@ -164,6 +173,41 @@ services:
       - "127.0.0.1"
       - --port
       - "3002"
+
+  # ── Coding agent: native Forge Web ─────────────────────────────────────────
+  # Serves Forge's embedded GUI SPA on :3003 (LAN direct) and behind Caddy's
+  # `http://forge.hehaw.net:3001` site block for the Cloudflare Tunnel.
+  forge-web:
+    build:
+      context: "${FORGE_REPO_DIR:-../forge}"
+      dockerfile: Dockerfile
+    image: local-llm-forge-web:latest
+    container_name: local-llm-forge-web
+    network_mode: host
+    restart: unless-stopped
+    user: "${LOCAL_LLM_UID:-1000}:${LOCAL_LLM_GID:-1000}"
+    working_dir: /home/agent/git
+    volumes:
+      - ${AGENTS_REPO_DIR:-/home/cass/git}:/home/agent/git
+      - ./agents/forge:/opt/forge-defaults:ro
+      - ${AGENTS_CONFIG_DIR:-${HOME}/.config/local_llm/agents}/forge:/home/agent/.config/forge
+      - ${AGENTS_CONFIG_DIR:-${HOME}/.config/local_llm/agents}/forge-state:/home/agent/.local/state/forge
+      - ${AGENTS_CONFIG_DIR:-${HOME}/.config/local_llm/agents}/ssh:/home/agent/.ssh:ro
+      - ${AGENTS_CONFIG_DIR:-${HOME}/.config/local_llm/agents}/cf:/home/agent/.config/cloudflare
+    environment:
+      # Optional password (empty = open on LAN; set = Basic Auth enabled).
+      FORGE_SERVER_PASSWORD: "${FORGE_SERVER_PASSWORD:-}"
+      # Optional scoped token for direct rocky/Cloudflare deploys from Forge Web.
+      CLOUDFLARE_API_TOKEN: "${CLOUDFLARE_API_TOKEN:-}"
+      CLOUDFLARE_ACCOUNT_ID: "${CLOUDFLARE_ACCOUNT_ID:-0de1ce5731b7ce81d79e4db1379e7d5f}"
+    command:
+      - sh
+      - -c
+      - |
+        mkdir -p /home/agent/.config/forge/providers /home/agent/.local/state/forge
+        [ -e /home/agent/.config/forge/config.toml ] || cp /opt/forge-defaults/config.toml /home/agent/.config/forge/config.toml
+        [ -e /home/agent/.config/forge/providers/localllm.toml ] || cp /opt/forge-defaults/providers/localllm.toml /home/agent/.config/forge/providers/localllm.toml
+        exec forge serve --hostname "${FORGE_HOST:-0.0.0.0}" --port 3003 -C /home/agent/git
 
   # ── Langfuse observability ───────────────────────────────────────────────────
   # LLM request tracing — UI at http://ubt26:3004

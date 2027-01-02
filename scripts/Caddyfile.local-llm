@@ -152,3 +152,12 @@ http://{$OPENCODE_WEB_HOST:code.hehaw.net}:3001 {
 		header_up Authorization "Basic {$OPENCODE_BASIC_AUTH}"
 	}
 }
+
+# Native Forge web SPA uses root-absolute asset paths, so it gets its own
+# hostname behind Caddy (point forge.hehaw.net -> http://localhost:3001 in
+# Cloudflare Tunnel, or open http://<host>:3003/ directly on LAN).
+http://{$FORGE_WEB_HOST:forge.hehaw.net}:3001 {
+	reverse_proxy 127.0.0.1:3003 {
+		header_up Authorization "Basic {$FORGE_BASIC_AUTH}"
+	}
+}

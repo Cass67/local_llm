@@ -21,5 +21,13 @@ async def list_agents():
                 "url": os.environ.get("AGENT_OPENCODE_URL", ""),
                 "auth": "code.hehaw.net via Cloudflare Access",
             },
+            {
+                "id": "forge",
+                "name": "Forge Web",
+                "description": "Native Forge web UI with chat, files, git, terminals, and preview.",
+                "port": int(os.environ.get("AGENT_FORGE_PORT", "3003")),
+                "url": os.environ.get("AGENT_FORGE_URL", ""),
+                "auth": "forge.hehaw.net via Cloudflare Access",
+            },
         ],
     }

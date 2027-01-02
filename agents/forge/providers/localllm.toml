@@ -1,0 +1,20 @@
+# OpenAI-compatible providers for Forge Web inside local_llm.
+# Mirrors local_llm/agents/opencode.json.
+
+[model_providers.localllm]
+name = "LocalLLM"
+base_url = "http://127.0.0.1:3200/v1"
+wire_api = "chat_completions"
+default_model = "auto"
+models = ["auto"]
+context_window = 516096
+max_tokens = 262144
+
+[model_providers.fed]
+name = "fed P40 (Maya)"
+base_url = "http://192.168.2.73:8080/v1"
+wire_api = "chat_completions"
+default_model = "qwen4-35b-a3b"
+models = ["qwen4-35b-a3b"]
+context_window = 131072
+max_tokens = 40960

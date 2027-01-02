@@ -9,7 +9,8 @@ set -euo pipefail
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 CONFIG_DIR="${1:-${AGENTS_CONFIG_DIR:-$HOME/.config/local_llm/agents}}"
 
-mkdir -p "$CONFIG_DIR/opencode" "$CONFIG_DIR/opencode-data"
+mkdir -p "$CONFIG_DIR/opencode" "$CONFIG_DIR/opencode-data" \
+  "$CONFIG_DIR/forge/providers" "$CONFIG_DIR/forge-state"
 
 seed() {
   local src="$1" dest="$2"
@@ -22,6 +23,8 @@ seed() {
 }
 
 seed "$REPO_DIR/agents/opencode.json" "$CONFIG_DIR/opencode/opencode.json"
+seed "$REPO_DIR/agents/forge/config.toml" "$CONFIG_DIR/forge/config.toml"
+seed "$REPO_DIR/agents/forge/providers/localllm.toml" "$CONFIG_DIR/forge/providers/localllm.toml"
 
 if ! AGENTS_CONFIG_DIR="$CONFIG_DIR" python3 "$REPO_DIR/scripts/model-switch.py" sync; then
   echo "note: no running model to read limits from --"
