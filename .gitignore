@@ -15,6 +15,7 @@ __pycache__/
 !.env.example
 *.local
 config.toml
+!agents/forge/config.toml
 *.secret
 *.secrets
 *.token

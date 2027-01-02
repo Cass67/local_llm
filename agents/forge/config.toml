@@ -1,0 +1,13 @@
+# Forge client configuration seeded by local_llm/scripts/agents-init.sh.
+# Provider definitions live in ~/.config/forge/providers/localllm.toml.
+
+live_compat_models = true
+
+[chat]
+model = "localllm/auto"
+yolo = false
+tool_profile = ""
+
+[approval]
+default_policy = "on_request"
+sandbox_policy = "workspace_write"
