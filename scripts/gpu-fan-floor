@@ -26,9 +26,9 @@
 # timer re-apply periodically to cover a later SMU re-init.
 set -eu
 
-MIN_PWM=${MIN_PWM:-60}
+MIN_PWM=${MIN_PWM:-25}
 TARGET_TEMP=${TARGET_TEMP:-50}
-ZERO_RPM=${ZERO_RPM:-0}   # 0: always spin at >= MIN_PWM (constant airflow, no thermal cycling); 1: stop when cold
+ZERO_RPM=${ZERO_RPM:-1}   # 0: always spin at >= MIN_PWM (constant airflow, no thermal cycling); 1: stop when cold
 UV_MV=${UV_MV:--50}   # voltage offset in mV for non-ASRock GPUs; clocks untouched
 ASROCK_UV_MV=${ASROCK_UV_MV:--75}   # voltage offset in mV for ASRock (0x1849); clocks untouched
 
@@ -39,7 +39,7 @@ max_range_val() {
 
 apply_card() {
 	F="$1"
-	for p in "0 25 60" "1 40 75" "2 55 90" "3 65 100" "4 75 100"; do
+	for p in "0 45 25" "1 55 50" "2 65 75" "3 72 100" "4 80 100"; do
 		echo "$p" > "$F/fan_curve"
 	done
 	echo c > "$F/fan_curve"

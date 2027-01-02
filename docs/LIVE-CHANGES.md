@@ -9,7 +9,7 @@ before -> after as that change's gain. The figures do not chain into one number.
 
 ## Live now
 
-**Model (2027-01-01, `navi3` `b1a47ef` distroless `925 MB` + Go `navi3-serve` + Chat/Status UI + `/metrics` + Grafana + `-6,497` dead HIP lines stripped + renamed `hy41-flash-angelslim`):** `hy41-flash-angelslim` (`AngelSlim/Hy4.1-flash-GGUF` `Q4_K_M`, `157 GiB` + `peasantsmith` `mmproj-Hy4.1-Flash.gguf` `749 MiB` + `tencent/Hy4.1-flash` DFly2.1 drafter `Hy4.1-Flash-drafter.dfly2` `1.6 GiB`, packed at `/mnt/models/hy4.1-flash-angelslim/maya-hy4/`, `navi3-hy4`, 42 layers + 1 MTP + 5-layer DFly2.1 drafter + 4 Engram layers + vision tower, 512 experts / 16 active) profile `default` on cluster `0663b08f`, port 8088 (and router `:3200`, UI `/navi3`), ctx **`524288`**. Image `local-llm-runner-maya:latest` = `:v1.0.0-navi3-distroless` (`9c22954f620d`, `gcr.io/distroless/cc-debian13`, zero Python/shell/apt) from `Cass67/navi3` (`b1a47ef`), launching `/usr/local/bin/navi3-serve` directly with built-in lossless `gfx1100` defaults (`applied_defaults_count=16` on Hy4, `31` on DS4). Prometheus (`:3008`) scrapes `navi3-runner` (`127.0.0.1:8088/metrics`, `up`), Grafana (`:3007`) includes **navi3 Engine** row (`local-llm.json`). **DS4 standby** renamed `dsv41-1214-heabsy` (verified live on `navi3-ds4` with zero manual `-e` env vars).
+**Model (2027-01-02, `navi3` `v1.0.6` / `ffecc35` distroless `1.03 GB`, `--parallel 1` TP 4-way):** `hy41-flash-angelslim` (`AngelSlim/Hy4.1-flash-GGUF` `Q4_K_M`, `157 GiB` + `peasantsmith` `mmproj-Hy4.1-Flash.gguf` `749 MiB` + `tencent/Hy4.1-flash` DFly2.1 drafter `Hy4.1-Flash-drafter.dfly2` `1.6 GiB`, packed at `/mnt/models/hy4.1-flash-angelslim/maya-hy4/`, `navi3-hy4`, 42 layers TP4 `0-42`, **`12,915 / 20,992` (62%) in VRAM**) profile `default` on cluster `0663b08f`, port 8088 (and router `:3200`, UI `/navi3`), ctx **`524288`**, `--tp auto --chunk 2048 --kv-resident 32768 --reserve-gb 0.25` (no `--parallel`). Image `navi3:v1.0.6` = `navi3:latest` = `local-llm-runner-maya:latest` (`e04ce79b8f8b`). Loaded in `68.99 s` (`pstream_gb=34.4 GB`); smoke test **`93.34 tok/s`** decode (`DFly2 70/88`).
 
 **Previous live Hy4 reference (`maya-rdna3` `2373215` slim `1.23 GB`):** `maya-hy41-flash-angelslim`, image `:v1.2.45-maya-rdna3-slim` (`c300de143739`, `1.23 GB`, kept for rollback), cold startup `64.0 s`, `math-t0` `86.10`, `python-lru` `82.10`, `cpp-spsc` `83.20`, `16.2K` prefill `1,782.8 tok/s`.
 
@@ -18,6 +18,137 @@ before -> after as that change's gain. The figures do not chain into one number.
 **Previous live Hy4 reference (`v1.2.43`):** `maya-hy41-flash-angelslim`, image `:v1.2.43-rocm104-ds4prs-strata-nc-p43` (`7e3fb9a43b48`), 15 patches, cold startup `96 s`, `python-lru` `71.79`, `cpp-spsc` `70.65`, `14K` prefill `1,146.5 tok/s`.
 
 ## Log
+
+### 2027-01-02 `ubt26-dell-fand`: raised idle thresholds (`CPU_LOW=66`/`CPU_HIGH=72`, `DIMM_LOW=48`/`DIMM_HIGH=55`)
+
+- What: Updated `scripts/ubt26-dell-fand` and `ubt26:/usr/local/bin/ubt26-dell-fand` (backup: `/usr/local/bin/ubt26-dell-fand.bak-20270102-thresh`) from `CPU_LOW=60`/`CPU_HIGH=65`, `DIMM_LOW=45`/`DIMM_HIGH=50` to `CPU_LOW=66`/`CPU_HIGH=72`, `DIMM_LOW=48`/`DIMM_HIGH=55`, then restarted `ubt26-dell-fand.service`. Kept `GPU_LOW=55`/`GPU_HIGH=60` and `IOC_LOW=58`/`IOC_HIGH=62`.
+- Why: CPU1 naturally idles at `61–62°C` (and one DIMM at `45–46°C`), so the old thresholds kept the case fans stuck in BIOS auto (`896/1106 RPM`) after a brief spike during a smoke test.
+- Effect: `ubt26-dell-fand.service` active; `quiet mode engaged (cpu=64C gpu=40C ioc=47C dimm=46C)`; `Other Fan` dropped back to **`421 / 435 RPM`**; `Processor Fan` **`970 / 991 RPM`** (CPU0 `43°C`, CPU1 `61°C`, DIMM `23–46°C`).
+- Rollback: `sudo cp -a /usr/local/bin/ubt26-dell-fand.bak-20270102-thresh /usr/local/bin/ubt26-dell-fand && sudo systemctl restart ubt26-dell-fand.service`
+
+### 2027-01-02 CPU governor: reverted `schedutil` → `performance`
+
+- What: Restored `scripts/cpu-governor`, `scripts/cpu-governor.service`, and `ubt26` (`/usr/local/bin/cpu-governor`, `/etc/systemd/system/cpu-governor.service` from `*.bak-20270102-perf`) back to `performance`, reloaded systemd, and restarted `cpu-governor.service`.
+- Why: Dropping idle clocks to ~1.2 GHz did not lower CPU1 idle temp (`61–62°C` vs `43–44°C` on CPU0; Socket 1 draws `40.0 W` vs `27.2 W` on Socket 0 at idle in warmer downstream airflow, paste is fresh on both), so there is no thermal reason to give up `performance` governor speed.
+- Effect: All 88 threads back on `performance`; `cpu-governor.service` active.
+- Rollback: set `schedutil` in `scripts/cpu-governor` and `cpu-governor.service` and restart.
+
+### 2027-01-02 CPU governor: `performance` → `schedutil`
+
+- What: Updated `scripts/cpu-governor` and `scripts/cpu-governor.service` (and deployed to `ubt26:/usr/local/bin/cpu-governor` and `/etc/systemd/system/cpu-governor.service`, backups `*.bak-20270102-perf`) to set `schedutil` instead of `performance`, then ran `systemctl daemon-reload && systemctl restart cpu-governor.service`.
+- Why: Reduce idle CPU clocks from 2.4 GHz (99%) down to 1.2 GHz to lower idle heat alongside the quiet chassis fan profile.
+- Effect:
+  - **Governor / clocks:** all 88 threads `schedutil`, idle `min=1197 avg=1231 max=2400 MHz`.
+  - **Temps (25 s after switch, `ubt26-dell-fand` active at 419/432 RPM case, 1000/992 RPM CPU):** CPU0 `44°C`, CPU1 `62°C` (still below `65°C` BIOS-auto handback), DIMM `23–44°C` (below `50°C` handback).
+  - **Smoke test (`:3200`, `model=router`, `temperature=0.0`, `max_tokens=128`):** `58.67 tok/s` decode (`predicted_ms=2181.7`, `DFly2 50/73`, `wall=3.19 s`).
+- Rollback: `sudo cp -a /usr/local/bin/cpu-governor.bak-20270102-perf /usr/local/bin/cpu-governor && sudo cp -a /etc/systemd/system/cpu-governor.service.bak-20270102-perf /etc/systemd/system/cpu-governor.service && sudo systemctl daemon-reload && sudo systemctl restart cpu-governor.service`
+
+### 2027-01-02 Idle acoustics: GPU zero-RPM (`MIN_PWM=25`) + Dell Precision 7910 quiet chassis fan daemon (`ubt26-dell-fand`)
+
+- What:
+  - Updated `scripts/gpu-fan-floor` and `ubt26:/usr/local/bin/gpu-fan-floor` (backup: `/usr/local/bin/gpu-fan-floor.bak-20270102-quiet`) from `MIN_PWM=60`, `ZERO_RPM=0`, curve `25:60/40:75/55:90/65:100/75:100%` to `MIN_PWM=25`, `ZERO_RPM=1`, curve `45:25/55:50/65:75/72:100/80:100%`. Kept `TARGET_TEMP=50`, `UV_MV=-50`, `ASROCK_UV_MV=-75`, and max `OD_RANGE` acoustic limits (`3000`/`3600` RPM).
+  - Added `scripts/ubt26-dell-fand` + `scripts/ubt26-dell-fand.service` and installed/enabled them on `ubt26` (`/usr/local/bin/ubt26-dell-fand`, `/etc/systemd/system/ubt26-dell-fand.service`). In quiet mode (all of CPU `<60°C`, GPU junction `<55°C`, `mpt3sas` IOC `<58°C`, DIMM `<45°C`), holds `dell_smm` chassis fans (`pwm3`/`pwm4`) at `0` while keeping CPU fans (`pwm1`/`pwm2`) at `128` (~1000 RPM). Hands all fans back to Dell BIOS auto (`pwm*_enable=2`) when CPU `>=65°C`, GPU junction `>=60°C`, IOC `>=62°C`, or DIMM `>=50°C`, and on any daemon exit (`trap`).
+- Why: All 4 GPUs were spinning at 2116–2329 RPM at idle (23–26°C edge), and Dell Precision 7910 BIOS held chassis fans at 745–1100 RPM with no option to stop them.
+- Effect (verified 33s after start, `:3200/v1/models` `http=200`):
+  - **GPUs:** `2116–2329 RPM` → **`0 RPM`** (`pwm1: 0%`) on all 4 cards (edge 24–28°C, junction 30–32°C, mem 26–44°C).
+  - **Dell chassis fans (`Other Fan`):** `745 / 1100 RPM` → **`421 / 434 RPM`** (hardware minimum on Precision 7910; `dell_smm` `pwm=0` does not stop them completely).
+  - **Dell CPU fans (`Processor Fan`):** **`994 / 991 RPM`** (CPU0 42°C, CPU1 59°C, IOC 46°C, DIMM 22–39°C).
+  - **Services:** `gpu-fan-floor.timer` active (`retries=0` on all 4 cards), `ubt26-dell-fand.service` active (no restarts).
+- Rollback:
+  - GPUs: `sudo cp -a /usr/local/bin/gpu-fan-floor.bak-20270102-quiet /usr/local/bin/gpu-fan-floor && sudo systemctl start gpu-fan-floor.service`
+  - Case fans: `sudo systemctl disable --now ubt26-dell-fand.service` (exit trap restores Dell BIOS auto `pwm*_enable=2`)
+
+### 2027-01-02 `navi3` `v1.0.6` (`9dce4aa` + `ffecc35`): rolled live onto cluster `0663b08f` (`93.34 tok/s`)
+
+- What: Deployed `navi3:v1.0.6` (`e04ce79b8f8b`, tagged `navi3:latest` and `local-llm-runner-maya:latest`) onto cluster `0663b08f` (`hy41-flash-angelslim`, profile `default`) via `local-llm-mgmt`. Includes `v1.0.5` (`9dce4aa`: engine exit `/health` `503` monitoring, hardened `/v1/responses` + `--request-timeout`, C++ CTest + CI, `build_id.cmake` `.git` guard, updated protocol/usage/build docs) and `v1.0.6` (`ffecc35`: dead CUDA/Metal cleanup, `rocm-smi` in `parallel_test.py`, updated `docs/IMPROVEMENTS.md`).
+- Why: Promote the latest verified `navi3` release to live serving.
+- Effect (`restarts=0`, `load_sec=68.99s`, `image=sha256:e04ce79b8f8b`):
+  - **`/status.json`:** `ready: true`, `version: "1.0.6"`, `context: 524288`, `parallel: 1`.
+  - **Memory & experts:** **`12,915 / 20,992` (62%)** in VRAM, `pstream_gb=34.4 GB`, `engram_gb=63.4 GB`, `kv_host_gb=4.58 GB`, `vision_gb=0.80 GB`, `VmRSS=200.3 GiB`, `VmLck=149.1 GiB`.
+  - **Smoke test (`:3200`, `max_tokens=128`, `temperature=0.0`):** **`93.34 tok/s`** decode (`predicted_ms=1371.3`, `DFly2 70/88`, wall `2.55 s`).
+- Rollback: re-tag `navi3:v1.0.4` (`dd5745ca1881`) as `local-llm-runner-maya:latest` and stop+start cluster `0663b08f`.
+
+### 2027-01-02 `navi3` `v1.0.4`: restored `--parallel 1` TP 4-way (`12,915 / 20,992` experts, `86.73 tok/s`)
+
+- What: Restored `ubt26:~/.local/share/local_llm/profiles.json` from `profiles.json.bak-20270102-parallel-4` (`--tp auto --chunk 2048 --kv-resident 32768 --reserve-gb 0.25`, no `--parallel`, `HY4_KV_GROW=1`, `MAYA_HY4_SLOT_KEEP=1`) and restarted cluster `0663b08f` via `local-llm-mgmt` (`backend.active_runners.stop` + `start`), keeping `navi3:v1.0.4` (`dd5745ca1881`).
+- Why: `--parallel 4` squeezed VRAM-resident experts down to `33.6%` (TP4) / `50.8%` (layer split) and dropped throughput ~3× (`~29–32 tok/s`) vs `--parallel 1` TP 4-way.
+- Effect (`restarts=0`, `load_sec=63.8s`, `image=sha256:dd5745ca1881`):
+  - **VRAM experts:** **`12,915 / 20,992` (62%)**, `pstream_gb=34.4 GB`, `engram_gb=63.4 GB`, `kv_host_gb=4.58 GB`, `vision_gb=0.80 GB`, `VmRSS=200.3 GiB`, `VmLck=149.1 GiB`.
+  - **`/status.json`:** `ready: true`, `version: "1.0.4"`, `context: 524288`, `parallel: 1`.
+  - **Smoke test (`:3200`, `max_tokens=128`, `temperature=0.0`):** **`86.73 tok/s`** decode (`predicted_ms=1475.8`, `DFly2 70/88`).
+- Rollback (if testing `--parallel 4` again): re-apply `--tp 4 --kv-resident 4096 --reserve-gb 4.0 --parallel 4` (or layer split with `HY4_HOST_STAGE=1`).
+
+### 2027-01-02 `navi3` `v1.0.4`: `--tp 4 --parallel 4` verified live (3-way benchmark matrix)
+
+- What: Passed explicit `--tp 4` (bypassing `--tp auto`'s 50% expert floor) with `--kv-resident 4096 --reserve-gb 4.0 --parallel 4` and removed `HY4_HOST_STAGE=1`. Recreated cluster `0663b08f`.
+- Why: Test whether keeping 4-way TP + `HY4_TP_PSTREAM=1` beats layer split under `--parallel 4`.
+- Effect (`restarts=0`, `load_sec=108.0s`, `7,052 / 20,992` experts = `33.6%`, `pstream_gb=59.4 GB`):
+  - **Single-stream:** `29.19 tok/s` (`4.38 s` / `128` tok).
+  - **4-way parallel:** `30.94 tok/s` aggregate (`16.55 s` / `512` tok; `7.74–8.42 tok/s` each).
+  - **Prefix reuse:** `1527 / 1546` (**`98.8%`**).
+  - **Conclusion:** 4× 512K session caches + `RDNA FP16` cache squeeze VRAM experts down to `33.6%` (`pstream_gb` jumps `34.4 → 59.4 GB`), saturating DDR4. `--parallel 1` TP 4-way (`89.7 tok/s`, `12,915 / 20,992` experts) is **~3× faster**.
+- Rollback: `ssh ubt26 'cp -a ~/.local/share/local_llm/profiles.json.bak-20270102-parallel-4 ~/.local/share/local_llm/profiles.json'` and stop+start cluster `0663b08f`.
+
+### 2027-01-02 `navi3` `v1.0.4` (`117fb5b` + `236848e`): `--parallel 4` + `NAVI3_HY4_SLOT_KEEP=1` prefix LRU + graceful `HY4_KV_GROW=1`
+
+- What: Implemented `multi=N` rid multiplexing in Go (`go/internal/engine/engine.go`, `TestFakeEngineParallelMulti` race-tested, `117fb5b`). In C++ (`src/hy4/hy4_model.cu`, `src/hy4/hy4_main.cpp`, `236848e`), made `HY4_KV_GROW=1` gracefully log-and-disable under `--parallel N`, enabled `NAVI3_HY4_SLOT_KEEP=1` across all `N` slots with prefix-affinity LRU routing (plus dirty-slot flush on `QUIT`), added `backtrace()` to `hy4_crash_signal`, and added bounds/null checks in `session_alloc()`. Root-caused the prior `SIGSEGV (11)` to `hipMemcpyPeerAsync` inside `peer_setup()` when layer split was chosen. Rebuilt `navi3:v1.0.4` (`dd5745ca1881`) and deployed `--parallel 4 --kv-resident 16384 --reserve-gb 0.5` + `HY4_HOST_STAGE=1` on cluster `0663b08f`.
+- Why: Run 4 concurrent requests with `HY4_KV_GROW=1` and `NAVI3_HY4_SLOT_KEEP=1` enabled together.
+- Effect (`restarts=0`, `load_sec=50.6s`, `10,660 / 20,992` experts in VRAM, layer split + host-staged handoffs):
+  - **Single-stream:** `30.06 tok/s` (`4.26 s` for `128` tok).
+  - **4-way parallel:** **`31.99 tok/s` aggregate** (`16.01 s` wall for `512` tok; `8.00–9.56 tok/s` per request).
+  - **Prefix reuse (`--parallel 4`):** `turn2` reused **`1527 / 1546` (`98.8%`)**.
+- Rollback (back to ~90 tok/s TP `--parallel 1`): `ssh ubt26 'cp -a ~/.local/share/local_llm/profiles.json.bak-20270102-parallel-4 ~/.local/share/local_llm/profiles.json'` and stop+start cluster `0663b08f`.
+
+### 2027-01-02 `navi3` `v1.0.2` (`0ca7973` + `ac39bf5`): single-source `VERSION` + full `maya` rename purge across 263 files
+
+- What: Wired `VERSION` as the single source of truth across `CMakeLists.txt` (scoped to `hy4_model.cu`/`ds4_model.cu` so future bumps don't invalidate the C++ cache), `go/internal/engine/engine.go`, `navi3-serve --version`, `Dockerfile` (`-ldflags -X`), and `docker/build.sh` (auto-tags `navi3:v<VERSION>`). Replaced all remaining `maya`/`MAYA`/`Maya` references with `navi3`/`NAVI3`/`Navi3` across **263 files** (keeping MIT credit in `README.md`/`LICENSE` and external HF URLs in `tools/*/download*.json`); simplified `include/navi3/platform/env_alias.hpp` to a no-op. Bumped `VERSION` to `1.0.2`, rebuilt `navi3:v1.0.2` (`d6364b78a419`), and recreated cluster `0663b08f`.
+- Why: Single version string that increments cleanly per change and complete removal of inherited `maya` naming from code.
+- Effect (`restarts=0`, `load_sec=68.7s`, `experts=12,915/20,992`): `navi3-serve --version` prints `navi3-serve 1.0.2`; `/health` and `/status.json` report `"version":"1.0.2"`; `NAVI3_HY4_SLOT_KEEP: 1` active (`hy4 slots: on`); `:3200` smoke test `200`.
+- Rollback: revert `ac39bf5` / `0ca7973` in `Cass67/navi3`, rebuild via `./docker/build.sh --tag local-llm-runner-maya:latest`, and stop+start cluster `0663b08f`.
+
+### 2027-01-02 `navi3` (`b15c41d`): P0/P1/P2/P3 fixes from `IMPROVEMENTS.md` review
+
+- What: Fixed streaming SSE errors (defer headers until first event; emit SSE error + `[DONE]` on mid-stream errors), handled engine `ERR` lines with drain-until-`DONE`, synchronized `STOP` cancellation + `stdinMu`, fixed queue off-by-one + cancelled-while-queued error + 5 s `Close()` timeout, rejected DS4 images & ignored Hy4 `logprobs`, released `e.mu.RLock` before reading `/proc/<pid>/status`, preserved existing `LD_LIBRARY_PATH`, added `ReadHeaderTimeout`/`IdleTimeout`/graceful `Shutdown` + `s.mon.Close()` + `http.MaxBytesReader`, hardened `vision.loadBytes` (32 MiB cap, dimension/pixel guard, SSRF-blocking `http.Client`), added fake-engine integration tests (`go test -race ./...`), aligned `VERSION` to `1.0.0-navi3`, tightened `.dockerignore`, ran `go mod tidy`, and removed dangling `maya_names` import in `tools/_paths.py`. Rebuilt `navi3:latest` (`095ebeef1be4`) and recreated cluster `0663b08f`.
+- Why: Address P0–P3 findings from Hy4's static code review (`docs/IMPROVEMENTS.md`).
+- Effect: `go test -race -v ./internal/engine` & `go vet ./...` clean; cluster `0663b08f` `READY` (`restarts=0`), non-streaming and streaming SSE smoke tests pass.
+- Rollback: revert `b15c41d` in `Cass67/navi3`, rebuild via `./docker/build.sh --tag local-llm-runner-maya:latest`, and stop+start cluster `0663b08f`.
+
+### 2027-01-01 `hy41-flash-angelslim`: `--chunk 4096` → `--chunk 2048` (**+1,599 experts in VRAM**, `61.5%` resident, `2,006.6 tok/s` prefill)
+
+- What: Backed up `profiles.json` (`profiles.json.bak-20270101-chunk-2048`) and changed `--chunk` from `4096` to `2048` in `families.hy41-flash-angelslim.profiles.default.maya_args`, then recreated cluster `0663b08f`.
+- Why: Shrink prompt/scratch buffers (~`3.0 GB` saved across 4 GPUs) to fit more routed experts in VRAM without touching hot KV rings.
+- Effect (`restarts=0`, `load_sec=68.8s`):
+  - **VRAM experts:** `11,316 / 20,992` (53.9%) → **`12,915 / 20,992` (61.5%)** (**+1,599 experts**; **+2,050** vs original `10,865` baseline).
+  - **Per-GPU pool / prompt / free:** head `11.54 GB` (`2,706` slots) / `1.58 GB` / `0.99 GB`; GPUs 1–3 `14.51 GB` (`3,403` slots) / `0.90 GB` / `0.87 GB`.
+  - **RAM:** `pstream_gb` `41.3 GB` → **`34.4 GB`** (`-6.9 GB` CPU-lane experts), `engram_gb` `63.4 GB`, `kv_host_gb` `4.58 GB`, `vision_gb` `0.80 GB`, `VmRSS` `200.3 GiB`, `VmLck` `149.1 GiB`.
+  - **Smoke tests (`:3200`):** `math-t0` **`89.65 tok/s`** (`DFly2 71/94`), `prefill-2k` **`2,006.6 tok/s`** prefill (`67.34 tok/s` decode, `DFly2 47/68`).
+- Rollback: `ssh ubt26 'cp -a ~/.local/share/local_llm/profiles.json.bak-20270101-chunk-2048 ~/.local/share/local_llm/profiles.json'` and stop+start cluster `0663b08f`.
+
+### 2027-01-01 `navi3`: per-GPU VRAM & host RAM breakdown UI + `--reserve-gb 0.25` (**+451 experts in VRAM**, `91.28 tok/s`)
+
+- What: Parsed engine `VRAM` plan lines and RAM startup notes (`Engram`, `HY4_TP_PSTREAM`, `kv_host_gb`, `vision tower`, expert counts) plus `/proc/<pid>/status` (`VmRSS`/`VmLck`) in `go/internal/engine/engine.go` (`telemetry_test.go`), and rendered stacked color bars + legends on each GPU card and the Memory card in `go/internal/api/status.html`. Backed up `profiles.json` (`profiles.json.bak-20270101-reserve-gb`) and added `--reserve-gb 0.25` to `hy41-flash-angelslim` `default`. Rebuilt `navi3:latest` (`4a1842cc3222`, `14 s`) and recreated cluster `0663b08f`.
+- Why: Show exact VRAM and RAM consumers in the Status UI and reclaim unused reserve headroom for more VRAM-resident experts.
+- Effect (`restarts=0`, `load_sec=70.5s`):
+  - **VRAM experts:** `10,865 / 20,992` (51.8%) → **`11,316 / 20,992` (53.9%)** (**+451 experts**; `3,034` slots × 3 GPUs + `2,214` on head GPU).
+  - **RAM:** `pstream_gb` `43.2 GB` → **`41.3 GB`**, `engram_gb` `63.4 GB`, `kv_host_gb` `4.58 GB`, `vision_gb` `0.80 GB`, `VmRSS` `207.1 GiB`, `VmLck` `149.1 GiB`.
+  - **Free VRAM:** `1.82–1.93 GB` per card; smoke test **`91.28 tok/s`** (`DFly2 72/88`).
+- Rollback: `ssh ubt26 'cp -a ~/.local/share/local_llm/profiles.json.bak-20270101-reserve-gb ~/.local/share/local_llm/profiles.json'` and stop+start cluster `0663b08f`.
+
+### 2027-01-01 `navi3` (`d41832c`): pure-Go `lltop` hardware/system telemetry + live log streaming in Status UI
+
+- What: Added `go/internal/sysmon` (`sysmon.go` + `sysmon_test.go`) reading AMD GPU stats (`/sys/class/drm`), CPU/load/mem/diskstats (`/proc`), and CPU/NVMe/chassis fan thermals (`/sys/class/hwmon`) every 1 s with zero external binaries. Captured live engine stderr + startup stdout lines in a 100-line ring buffer (`RecentLogs` in `go/internal/engine/engine.go`). Exposed `host` in `/status.json`, added `Cache-Control: no-store` on `/status` (`go/internal/api/server.go`), and upgraded `go/internal/api/status.html` with `lltop` panels (4-GPU grid with Core/Mem/VRAM bars + temps/power/fan/clocks, CPU load/heatmap/thermals/fans, RAM/Swap, responsive Disk I/O table, Live Logs vs Startup Info toggle, Live/Paused + Refresh controls). Rebuilt `navi3:latest` (`cdaf964eca14`, `15 s`) and recreated cluster `0663b08f`.
+- Why: Bring `lltop` monitoring directly into the Navi3 Status page with live GPU VRAM/RAM/log updates even while `LOADING`.
+- Effect: Verified inside distroless container (4 GPUs with Gigabyte/ASRock/Sapphire labels, 88 CPU cores, `1002.7 GiB` RAM, 7 block devices, 2 CPU + 2 NVMe temps, 5 fans, 100 live log lines).
+- Rollback: revert `d41832c` in `Cass67/navi3`, rebuild via `./docker/build.sh --tag local-llm-runner-maya:latest`, and stop+start cluster `0663b08f`.
+
+### 2027-01-01 `navi3` (`0e51c22`): skip redundant slot saves on small tail rewinds + cache Go BPE segments/pieces
+
+- What: Separated `slot_save` from `slot_take` in `src/hy4/hy4_main.cpp` so small resumable tail rewinds (`<= HY4_SLOT_REWIND_MAX`, default `8192`, `>= 75%` prefix match, e.g. client `<think>`-stripping) skip the synchronous 1.5 GB KV snapshot (`dirty` stays `true` so real conversation switches still save). Added bounded `segCache` (2,048 entries / 32 MiB) and `pieceCache` (65,536 entries) plus `strings.Contains` special-token fast-skip in `go/internal/tokenizer/bpe.go`, with `TestHy4EncodeCacheConsistency` in `bpe_test.go`. Rebuilt `navi3:latest` (`0fa263ac13f9`, `31 s`) and recreated cluster `0663b08f` via `local-llm-mgmt`.
+- Why: Every Forge turn at 150K context paid ~2.1–2.4 s for a redundant `hy4 slots: saved` snapshot before prefill and ~0.8–1.0 s re-tokenizing the unchanged 150K prompt through `regexp2`.
+- Effect (`restarts=0`, `load_sec=72.02s`, `image=sha256:0fa263ac13f9`):
+  - **Live 2-turn tail-rewind check (`:3200`):** Forge's 170K conversation resumed from disk and was saved on the real switch; Turn 2 of the tail-rewind test (`prompt 1646 = 1627 reused + 19 read in 694 ms`, `cached=1627`, `48 gen in 715 ms`, **`1.67 s` total**) logged **zero** `hy4 slots: saved`.
+  - **Unit tests:** `go test -v ./...` passes (including `TestHy4EncodeCacheConsistency`).
+- Rollback: revert `0e51c22` in `Cass67/navi3`, rebuild via `./docker/build.sh --tag local-llm-runner-maya:latest`, and stop+start cluster `0663b08f`.
 
 ### 2027-01-01 `navi3` (`0a4236b` + `2b3ec66`): fix multi-turn KV prefix-cache thrashing (`98.4%` reuse) + rename `navi3-hy4`/`navi3-ds4` log prefixes
 
@@ -178,7 +309,7 @@ temp 1.0 / top_p 0.95, effort high. All 8 full-attention FP8 KV visits stay resi
 (Docker's default + `move_pages`) (`container/backend/runtime.py`). Sysctl `/etc/sysctl.d/99-local-llm-rocm.conf`
 sets `kernel.numa_balancing=0` and `vm.compaction_proactiveness=0` to prevent AutoNUMA PTE invalidations from
 triggering `amdgpu_amdkfd_evict_userptr` stalls on pinned host expert arenas. GPU fans: `scripts/gpu-fan-floor`
-(target 50 C, min pwm 60, zero-rpm off, max BIOS `acoustic_target`/`acoustic_limit` 3000–3600 RPM, curve 100% by 65 C; undervolt `OD_VDDGFX_OFFSET=-75mV` on ASRock `08:00.0`, `-50mV` on `05/a3/a6`, clocks untouched), re-applied every 10 min by `gpu-fan-floor.timer`. GPU board power: `scripts/gpu-power-cap` at boot,
+(target 50 C, min pwm 25, zero-rpm on, max BIOS `acoustic_target`/`acoustic_limit` 3000–3600 RPM, curve `45:25/55:50/65:75/72:100/80:100%`; undervolt `OD_VDDGFX_OFFSET=-75mV` on ASRock `08:00.0`, `-50mV` on `05/a3/a6`, clocks untouched), re-applied every 10 min by `gpu-fan-floor.timer`. Chassis fans: `scripts/ubt26-dell-fand` (`ubt26-dell-fand.service`) holds Dell `dell_smm` case fans at `pwm=0` (~421–434 RPM hardware min; CPU fans held at `pwm=128` ~990 RPM) when idle and returns all fans to BIOS auto when CPU `>=72 C`, GPU junction `>=60 C`, IOC `>=62 C`, or DIMM `>=55 C`. GPU board power: `scripts/gpu-power-cap` at boot,
 05/a3 253 W, 08/a6 238 W (BIOS floors); `amdgpu-powercap.service` (raise to 333 W) disabled.
 All 4 GPUs sit on native PCIe Gen3 x16 CPU root ports (CPU0: `00:02.0` -> `05:00.0`, `00:03.0` -> `08:00.0`; CPU1: `a0:02.0` -> `a3:00.0`, `a0:03.0` -> `a6:00.0`). CPU governor: `performance` at boot via `scripts/cpu-governor` + `cpu-governor.service`.
 
@@ -193,6 +324,45 @@ DS4 (stopped) prefill ~375 tok/s at 40K warm, ~525 -> ~440 tok/s per chunk acros
 backed by 13.9 GB of pinned RAM. Indexer keys remain in VRAM. The GPU expert pools total 55.5 GiB.
 
 ## Log
+
+### 2027-01-02 `ubt26-dell-fand`: raised idle thresholds (`CPU_LOW=66`/`CPU_HIGH=72`, `DIMM_LOW=48`/`DIMM_HIGH=55`)
+
+- What: Updated `scripts/ubt26-dell-fand` and `ubt26:/usr/local/bin/ubt26-dell-fand` (backup: `/usr/local/bin/ubt26-dell-fand.bak-20270102-thresh`) from `CPU_LOW=60`/`CPU_HIGH=65`, `DIMM_LOW=45`/`DIMM_HIGH=50` to `CPU_LOW=66`/`CPU_HIGH=72`, `DIMM_LOW=48`/`DIMM_HIGH=55`, then restarted `ubt26-dell-fand.service`. Kept `GPU_LOW=55`/`GPU_HIGH=60` and `IOC_LOW=58`/`IOC_HIGH=62`.
+- Why: CPU1 naturally idles at `61–62°C` (and one DIMM at `45–46°C`), so the old thresholds kept the case fans stuck in BIOS auto (`896/1106 RPM`) after a brief spike during a smoke test.
+- Effect: `ubt26-dell-fand.service` active; `quiet mode engaged (cpu=64C gpu=40C ioc=47C dimm=46C)`; `Other Fan` dropped back to **`421 / 435 RPM`**; `Processor Fan` **`970 / 991 RPM`** (CPU0 `43°C`, CPU1 `61°C`, DIMM `23–46°C`).
+- Rollback: `sudo cp -a /usr/local/bin/ubt26-dell-fand.bak-20270102-thresh /usr/local/bin/ubt26-dell-fand && sudo systemctl restart ubt26-dell-fand.service`
+
+### 2027-01-02 CPU governor: reverted `schedutil` → `performance`
+
+- What: Restored `scripts/cpu-governor`, `scripts/cpu-governor.service`, and `ubt26` (`/usr/local/bin/cpu-governor`, `/etc/systemd/system/cpu-governor.service` from `*.bak-20270102-perf`) back to `performance`, reloaded systemd, and restarted `cpu-governor.service`.
+- Why: Dropping idle clocks to ~1.2 GHz did not lower CPU1 idle temp (`61–62°C` vs `43–44°C` on CPU0; Socket 1 draws `40.0 W` vs `27.2 W` on Socket 0 at idle in warmer downstream airflow, paste is fresh on both), so there is no thermal reason to give up `performance` governor speed.
+- Effect: All 88 threads back on `performance`; `cpu-governor.service` active.
+- Rollback: set `schedutil` in `scripts/cpu-governor` and `cpu-governor.service` and restart.
+
+### 2027-01-02 CPU governor: `performance` → `schedutil`
+
+- What: Updated `scripts/cpu-governor` and `scripts/cpu-governor.service` (and deployed to `ubt26:/usr/local/bin/cpu-governor` and `/etc/systemd/system/cpu-governor.service`, backups `*.bak-20270102-perf`) to set `schedutil` instead of `performance`, then ran `systemctl daemon-reload && systemctl restart cpu-governor.service`.
+- Why: Reduce idle CPU clocks from 2.4 GHz (99%) down to 1.2 GHz to lower idle heat alongside the quiet chassis fan profile.
+- Effect:
+  - **Governor / clocks:** all 88 threads `schedutil`, idle `min=1197 avg=1231 max=2400 MHz`.
+  - **Temps (25 s after switch, `ubt26-dell-fand` active at 419/432 RPM case, 1000/992 RPM CPU):** CPU0 `44°C`, CPU1 `62°C` (still below `65°C` BIOS-auto handback), DIMM `23–44°C` (below `50°C` handback).
+  - **Smoke test (`:3200`, `model=router`, `temperature=0.0`, `max_tokens=128`):** `58.67 tok/s` decode (`predicted_ms=2181.7`, `DFly2 50/73`, `wall=3.19 s`).
+- Rollback: `sudo cp -a /usr/local/bin/cpu-governor.bak-20270102-perf /usr/local/bin/cpu-governor && sudo cp -a /etc/systemd/system/cpu-governor.service.bak-20270102-perf /etc/systemd/system/cpu-governor.service && sudo systemctl daemon-reload && sudo systemctl restart cpu-governor.service`
+
+### 2027-01-02 Idle acoustics: GPU zero-RPM (`MIN_PWM=25`) + Dell Precision 7910 quiet chassis fan daemon (`ubt26-dell-fand`)
+
+- What:
+  - Updated `scripts/gpu-fan-floor` and `ubt26:/usr/local/bin/gpu-fan-floor` (backup: `/usr/local/bin/gpu-fan-floor.bak-20270102-quiet`) from `MIN_PWM=60`, `ZERO_RPM=0`, curve `25:60/40:75/55:90/65:100/75:100%` to `MIN_PWM=25`, `ZERO_RPM=1`, curve `45:25/55:50/65:75/72:100/80:100%`. Kept `TARGET_TEMP=50`, `UV_MV=-50`, `ASROCK_UV_MV=-75`, and max `OD_RANGE` acoustic limits (`3000`/`3600` RPM).
+  - Added `scripts/ubt26-dell-fand` + `scripts/ubt26-dell-fand.service` and installed/enabled them on `ubt26` (`/usr/local/bin/ubt26-dell-fand`, `/etc/systemd/system/ubt26-dell-fand.service`). In quiet mode (all of CPU `<60°C`, GPU junction `<55°C`, `mpt3sas` IOC `<58°C`, DIMM `<45°C`), holds `dell_smm` chassis fans (`pwm3`/`pwm4`) at `0` while keeping CPU fans (`pwm1`/`pwm2`) at `128` (~1000 RPM). Hands all fans back to Dell BIOS auto (`pwm*_enable=2`) when CPU `>=65°C`, GPU junction `>=60°C`, IOC `>=62°C`, or DIMM `>=50°C`, and on any daemon exit (`trap`).
+- Why: All 4 GPUs were spinning at 2116–2329 RPM at idle (23–26°C edge), and Dell Precision 7910 BIOS held chassis fans at 745–1100 RPM with no option to stop them.
+- Effect (verified 33s after start, `:3200/v1/models` `http=200`):
+  - **GPUs:** `2116–2329 RPM` → **`0 RPM`** (`pwm1: 0%`) on all 4 cards (edge 24–28°C, junction 30–32°C, mem 26–44°C).
+  - **Dell chassis fans (`Other Fan`):** `745 / 1100 RPM` → **`421 / 434 RPM`** (hardware minimum on Precision 7910; `dell_smm` `pwm=0` does not stop them completely).
+  - **Dell CPU fans (`Processor Fan`):** **`994 / 991 RPM`** (CPU0 42°C, CPU1 59°C, IOC 46°C, DIMM 22–39°C).
+  - **Services:** `gpu-fan-floor.timer` active (`retries=0` on all 4 cards), `ubt26-dell-fand.service` active (no restarts).
+- Rollback:
+  - GPUs: `sudo cp -a /usr/local/bin/gpu-fan-floor.bak-20270102-quiet /usr/local/bin/gpu-fan-floor && sudo systemctl start gpu-fan-floor.service`
+  - Case fans: `sudo systemctl disable --now ubt26-dell-fand.service` (exit trap restores Dell BIOS auto `pwm*_enable=2`)
 
 ### 2026-12-26 `maya-hy41-flash-angelslim`: root-caused OpenCode token-salad to poisoned disk slot (`7,558` tok) — cleared `slots/`, back on `v1.2.43-p43` + `HY4_ROUTE=stream`
 

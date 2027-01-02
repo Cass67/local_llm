@@ -1,0 +1,109 @@
+#!/usr/bin/env bash
+# Hold Dell Precision Tower 7910 chassis fans (dell_smm fan3/fan4) at their
+# quietest floor (~420-440 RPM) when idle, and hand all fans back to Dell BIOS
+# auto control whenever CPU, GPU junction, SAS IOC, or DIMM temps warm up.
+#
+# Measured on ubt26 (2027-01-02):
+#   - dell_smm_hwmon switches pwm1..4_enable globally (writing 1 to any sets all
+#     to 1).
+#   - pwm1/pwm2 (Processor Fan) are kept at 128 (~1000 RPM) in quiet mode so CPU
+#     cooling never stops.
+#   - pwm3/pwm4 (Other Fan / case) at 0 drop from ~745/1100 RPM to ~416/437 RPM.
+#   - pwm=255 drives full speed (~5000+ RPM).
+#   - Writing 2 to pwm*_enable restores Dell BIOS auto control.
+set -euo pipefail
+
+log() { echo "[dell-fand] $*"; }
+
+hwmon_by_name() {
+  local want="$1" h
+  for h in /sys/class/hwmon/hwmon*; do
+    [[ "$(cat "$h/name" 2>/dev/null || true)" == "$want" ]] && { echo "$h"; return 0; }
+  done
+  return 1
+}
+
+max_label_temp() {
+  local name="$1" label="$2" h f hi=0 t
+  for h in /sys/class/hwmon/hwmon*; do
+    [[ "$(cat "$h/name" 2>/dev/null || true)" == "$name" ]] || continue
+    for f in "$h"/temp*_label; do
+      [[ -e "$f" ]] || continue
+      if [[ "$(cat "$f" 2>/dev/null || true)" == "$label"* ]]; then
+        t=$(( $(cat "${f%_label}_input" 2>/dev/null || echo 0) / 1000 ))
+        ((t > hi)) && hi=$t
+      fi
+    done
+  done
+  echo "$hi"
+}
+
+INTERVAL=${INTERVAL:-5}
+
+# Enter quiet mode when ALL sensors are strictly below these thresholds (C).
+CPU_LOW=${CPU_LOW:-66}
+GPU_LOW=${GPU_LOW:-55}
+IOC_LOW=${IOC_LOW:-58}
+DIMM_LOW=${DIMM_LOW:-48}
+
+# Hand back to Dell BIOS auto when ANY sensor is at or above these (C).
+CPU_HIGH=${CPU_HIGH:-72}
+GPU_HIGH=${GPU_HIGH:-60}
+IOC_HIGH=${IOC_HIGH:-62}
+DIMM_HIGH=${DIMM_HIGH:-55}
+
+# Quiet-mode PWM values. Keep CPU fans spinning safely at 128 (~1000 RPM).
+CPU_QUIET_PWM=${CPU_QUIET_PWM:-128}
+CASE_QUIET_PWM=${CASE_QUIET_PWM:-0}
+
+DELL_SMM=$(hwmon_by_name dell_smm) || { log "ERROR: dell_smm hwmon not found"; exit 1; }
+log "dell_smm at $DELL_SMM (quiet: cpu<${CPU_LOW} gpu<${GPU_LOW} ioc<${IOC_LOW} dimm<${DIMM_LOW}; auto: cpu>=${CPU_HIGH} gpu>=${GPU_HIGH} ioc>=${IOC_HIGH} dimm>=${DIMM_HIGH})"
+
+restore_auto() {
+  local i
+  for i in 1 2 3 4; do
+    echo 2 > "$DELL_SMM/pwm${i}_enable" 2>/dev/null || true
+  done
+}
+
+apply_quiet() {
+  # Global enable on dell_smm: switch to manual first, then set CPU safe floor
+  # and case fans quiet.
+  echo 1 > "$DELL_SMM/pwm3_enable" 2>/dev/null || true
+  echo "$CPU_QUIET_PWM" > "$DELL_SMM/pwm1" 2>/dev/null || true
+  echo "$CPU_QUIET_PWM" > "$DELL_SMM/pwm2" 2>/dev/null || true
+  echo "$CASE_QUIET_PWM" > "$DELL_SMM/pwm3" 2>/dev/null || true
+  echo "$CASE_QUIET_PWM" > "$DELL_SMM/pwm4" 2>/dev/null || true
+}
+
+trap 'restore_auto; log "restored BIOS auto fan control"' EXIT INT TERM
+
+mode="init"
+while :; do
+  cpu_t=$(max_label_temp coretemp "Package id")
+  if ((cpu_t == 0)); then
+    cpu_t=$(max_label_temp dell_smm "CPU")
+  fi
+  gpu_t=$(max_label_temp amdgpu "junction")
+  ioc_t=$(max_label_temp mpt3sas "IOC")
+  dimm_t=$(max_label_temp dell_smm "SODIMM")
+
+  if ((cpu_t >= CPU_HIGH || gpu_t >= GPU_HIGH || ioc_t >= IOC_HIGH || dimm_t >= DIMM_HIGH)); then
+    if [[ "$mode" != "auto" ]]; then
+      restore_auto
+      log "BIOS auto engaged (cpu=${cpu_t}C gpu=${gpu_t}C ioc=${ioc_t}C dimm=${dimm_t}C)"
+      mode="auto"
+    fi
+  elif ((cpu_t < CPU_LOW && gpu_t < GPU_LOW && ioc_t < IOC_LOW && dimm_t < DIMM_LOW)); then
+    if [[ "$mode" != "quiet" ]]; then
+      apply_quiet
+      log "quiet mode engaged (cpu=${cpu_t}C gpu=${gpu_t}C ioc=${ioc_t}C dimm=${dimm_t}C)"
+      mode="quiet"
+    fi
+  elif [[ "$mode" == "init" ]]; then
+    restore_auto
+    log "initial BIOS auto (cpu=${cpu_t}C gpu=${gpu_t}C ioc=${ioc_t}C dimm=${dimm_t}C)"
+    mode="auto"
+  fi
+  sleep "$INTERVAL"
+done
